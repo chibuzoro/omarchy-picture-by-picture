@@ -105,10 +105,73 @@ BarWidget {
   readonly property var monitor: root.screen ? Hyprland.monitorFor(root.screen) : null
   // Where the pane starts on this screen, as the bar measures it.
   readonly property real paneX: root.screen && root.side === "right" ? Math.round(root.screen.width * (1 - root.share)) : 0
-  readonly property bool rowOnPane: root.pbp && root.keys.length > 0 && !root.vertical && root.side === "right"
+  readonly property bool rowWanted: root.pbp && root.keys.length > 0 && !root.vertical && root.side === "right"
     && root.paneX > 0 && root.monitor !== null && root.monitor.name === root.host
+  readonly property bool rowOnPane: root.rowWanted && root.rowFits
   readonly property bool fullscreen: root.monitor !== null && root.monitor.activeWorkspace !== null
     && root.monitor.activeWorkspace.hasFullscreen === true
+
+  // Where the row goes: the pane's left edge, indented as the bar indents its
+  // left section, unless a widget of the bar's own is there. Two monitors give
+  // the second input a bar of its own; here the pane shares the main input's,
+  // whose center sits about where a half-and-half pane starts. So the row
+  // moves past any bar widget it would overlap, and goes back into the button
+  // when it fits nowhere before the bar's right section.
+  property real rowWidth: 0
+  property real rowX: root.paneX + Style.space(8)
+  property bool rowFits: true
+
+  function barWidgetSpans() {
+    var window = root.QsWindow.window
+    var spans = []
+    function walk(item) {
+      if (!item || !item.visible) return
+      if (item !== root && typeof item.moduleName === "string" && item.moduleName !== ""
+          && item.moduleName !== root.moduleName && item.width > 0) {
+        var at = item.mapToItem(null, 0, 0)
+        spans.push({ left: at.x, right: at.x + item.width })
+        return
+      }
+      var children = item.children || []
+      for (var i = 0; i < children.length; i++) walk(children[i])
+    }
+    if (window && window.contentItem) walk(window.contentItem)
+    spans.sort(function(a, b) { return a.left - b.left })
+    return spans
+  }
+
+  function placeRow() {
+    var gap = Style.space(8)
+    var x = root.paneX + gap
+    var width = root.rowWidth
+    var spans = root.barWidgetSpans()
+    for (var i = 0; i < spans.length; i++) {
+      if (x < spans[i].right + gap && x + width + gap > spans[i].left) x = spans[i].right + gap
+    }
+    // The first widget of the right section, or the screen's end: the row
+    // has to end before it.
+    var limit = root.screen ? root.screen.width : 0
+    var buttonAt = root.mapToItem(null, 0, 0).x
+    if (buttonAt > x) limit = Math.min(limit, buttonAt)
+    for (var j = 0; j < spans.length; j++) {
+      if (spans[j].left >= x) { limit = Math.min(limit, spans[j].left); break }
+    }
+    root.rowFits = x + width + gap <= limit
+    root.rowX = x
+  }
+
+  onPaneXChanged: Qt.callLater(root.placeRow)
+  onRowWidthChanged: Qt.callLater(root.placeRow)
+
+  // Bar widgets change width (the clock's text, a weather reading coming in),
+  // so the row is placed again now and then while it is shown.
+  Timer {
+    interval: 1000
+    repeat: true
+    running: root.rowWanted
+    triggeredOnStart: true
+    onTriggered: root.placeRow()
+  }
 
   readonly property real trailingGap: root.vertical ? 0 : Style.spaceReal(1.5)
 
@@ -205,7 +268,7 @@ BarWidget {
           bottom: root.bar ? root.bar.position === "bottom" : false
           left: true
         }
-        margins.left: root.paneX + Style.space(8)
+        margins.left: root.rowX
         implicitWidth: paneStart.implicitWidth
         implicitHeight: root.barSize
 
@@ -213,6 +276,8 @@ BarWidget {
         // the Omarchy menu button, spaced as the bar spaces its left section.
         Row {
           id: paneStart
+          onImplicitWidthChanged: root.rowWidth = implicitWidth
+          Component.onCompleted: root.rowWidth = implicitWidth
           anchors.verticalCenter: parent.verticalCenter
           spacing: 0
 

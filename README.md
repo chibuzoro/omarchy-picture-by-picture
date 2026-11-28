@@ -50,7 +50,10 @@ row shows a monitor's, and where the second input's own bar would begin: at
 the pane's left edge. They carry their keys (6 to 0), fade while empty, and the
 one on screen is drawn as a square; click one to show it, or scroll along the
 row. The Omarchy menu button follows them, as it follows the workspace row on
-every screen's bar. A fullscreen window covers the row as it covers the bar. With the bar down
+every screen's bar. Two monitors give the second input a bar of its own; here
+the pane shares the main input's, so where the pane's edge falls on one of
+the bar's own widgets (the clock, with a half-and-half split), the row starts
+just after them instead. A fullscreen window covers the row as it covers the bar. With the bar down
 the side of the screen, or the pane on the left (DisplayPort unplugged), the
 row stays beside the button instead.
 
