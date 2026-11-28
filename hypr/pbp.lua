@@ -751,6 +751,17 @@ local function first_on(in_pane)
   return nil
 end
 
+-- Focus a pane window without moving the pointer. Hyprland puts the pointer
+-- in the middle of a window focused by a dispatcher, which a workspace switch
+-- from the bar or a key does not do on the main side; with the pointer on the
+-- bar's pane row, it would jump into the window on every switch.
+local function focus_in_place(window)
+  local no_warps = hl.get_config("cursor.no_warps")
+  hl.config({ cursor = { no_warps = true } })
+  hl.dispatch(hl.dsp.focus({ window = addr(window) }))
+  hl.config({ cursor = { no_warps = no_warps == true } })
+end
+
 local function show(id)
   pane.shown = id
   save()
@@ -759,7 +770,7 @@ local function show(id)
   pane_focus = true
   local window = first_on(true)
   if window then
-    hl.dispatch(hl.dsp.focus({ window = addr(window) }))
+    focus_in_place(window)
   end
 end
 
