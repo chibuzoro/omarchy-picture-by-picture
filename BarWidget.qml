@@ -5,6 +5,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // Picture-by-picture on the bar: a button that turns it on and off and, while
@@ -116,7 +117,17 @@ BarWidget {
 
   // The pane's workspaces, one button each, as Omarchy's workspace row draws a
   // monitor's.
+  //
+  // A button given a bar registers with it as a click target, and the bar
+  // matches clicks to its targets by their place on the bar. A button on the
+  // pane's own surface is placed on that surface, so given the bar it would
+  // answer clicks at the same spot on the bar instead (the main input's own
+  // workspace numbers). There it takes no bar, handles its clicks itself,
+  // and takes the bar's look by hand.
   component PaneRow: GridLayout {
+    id: paneRowRoot
+    property var hostBar: root.bar
+
     columns: root.vertical ? 1 : root.keys.length
     columnSpacing: root.vertical ? 0 : Style.space(1)
     rowSpacing: root.vertical ? Style.space(2) : 0
@@ -129,7 +140,9 @@ BarWidget {
 
         readonly property bool shown: modelData.index % 10 === root.key
 
-        bar: root.bar
+        bar: paneRowRoot.hostBar
+        foreground: root.bar ? root.bar.barForeground : Commons.Color.foreground
+        fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
         text: shown ? "󱓻" : root.label(modelData.index)
         opacity: modelData.occupied || shown ? 1 : 0.5
         horizontalMargin: 6
@@ -204,6 +217,7 @@ BarWidget {
           spacing: 0
 
           PaneRow {
+            hostBar: null
             anchors.verticalCenter: parent.verticalCenter
           }
 
@@ -214,7 +228,8 @@ BarWidget {
 
           BarIconButton {
             anchors.verticalCenter: parent.verticalCenter
-            bar: root.bar
+            bar: null
+            foreground: root.bar ? root.bar.barForeground : Commons.Color.foreground
             text: "\ue900"
             fontFamily: "omarchy"
             onPressed: function(mouseButton) {
