@@ -676,6 +676,41 @@ hl.config({ general = { layout = "lua:pane" } })
 
 -- Focus and keys --------------------------------------------------------------
 
+-- The pane's windows sit on the main side's active workspace, so a switch
+-- there takes them along: moved after the switch, the pane shows the bare
+-- background for a few frames and its windows fade back in. Omarchy's
+-- workspace keys, its bar's workspace numbers and their scrolling all switch
+-- through o.workspaces.focus, so it carries the pane's windows to the target
+-- first, and the pane is already there when the workspace shows. Any other
+-- way of switching is still caught by gather() afterwards.
+local function carry_to(id)
+  local target = tostring(id)
+  for _, window in ipairs(hl.get_windows()) do
+    if set_of(window) == pane.shown and window.workspace and window.workspace.name ~= target then
+      move(window, target)
+    end
+  end
+end
+
+do
+  local omarchy_focus = o.workspaces.focus
+  o.workspaces.focus = function(slot, monitor_name)
+    local action = omarchy_focus(slot, monitor_name)
+    local function carried(...)
+      local monitor = monitor_name and hl.get_monitor(monitor_name) or hl.get_active_monitor()
+      if pane and monitor and monitor.name == pane.host then
+        carry_to(o.workspaces.workspace_id(monitor, slot))
+      end
+      return action(...)
+    end
+    -- The keybindings menu replays a bind through the expression it stands for.
+    if o.bind_expressions then
+      o.bind_expressions[carried] = o.bind_expressions[action]
+    end
+    return carried
+  end
+end
+
 hl.on("workspace.active", function(workspace)
   if pane and workspace and not workspace.special and workspace.monitor and workspace.monitor.name == pane.host then
     gather()
