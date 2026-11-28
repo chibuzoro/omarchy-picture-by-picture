@@ -279,7 +279,7 @@ local function merged_from(block)
   end
   for line in file:lines() do
     local current, original = line:match("^(%d+)\t(%d+)\t")
-    if current and math.floor((tonumber(original) - 1) / SLOTS) == block then
+    if current and (block == nil or math.floor((tonumber(original) - 1) / SLOTS) == block) then
       found[tonumber(current)] = tonumber(original)
     end
   end
@@ -350,8 +350,15 @@ hl.on("monitor.removed", function(gone)
   -- moved its workspaces, so this comes from what was last seen on it. Omarchy
   -- merges those workspaces into the host's block and records where each came
   -- from, which is read below once it has.
-  local shown = last_shown(gone.name)
-  local block = shown and block_of(shown) or nil
+  -- The unplugged input's own block of workspace numbers, as Omarchy numbers
+  -- them, rather than whatever it last showed: after a reload Hyprland can
+  -- leave an input showing a number from another block.
+  local ok, first = pcall(function() return o.workspaces.workspace_id(gone, 1) end)
+  local block = ok and type(first) == "number" and block_of(first) or nil
+  local shown = last_shown(gone.name, block)
+  if not block and shown then
+    block = block_of(shown)
+  end
 
   -- What the remaining input showed, to go back to after the merge, which
   -- can switch it to the unplugged input's workspace.
@@ -397,6 +404,27 @@ hl.on("monitor.removed", function(gone)
       return
     end
     local merged = merged_from(pane.block)
+    if next(merged) == nil then
+      -- Still nothing from the recorded block: take the block of whatever
+      -- Omarchy merged from outside the remaining input's own.
+      local ok_host, host_first = pcall(function() return o.workspaces.workspace_id(host, 1) end)
+      local host_block = ok_host and type(host_first) == "number" and block_of(host_first) or nil
+      for _, original in pairs(merged_from(nil)) do
+        if block_of(original) ~= host_block then
+          pane.block = block_of(original)
+          break
+        end
+      end
+      merged = merged_from(pane.block)
+      if block_of(pane.shown) ~= pane.block then
+        local lowest = nil
+        for _, original in pairs(merged) do
+          lowest = math.min(lowest or original, original)
+        end
+        pane.shown = lowest or pane.block * SLOTS + 1
+      end
+      save()
+    end
     for current, original in pairs(merged) do
       for _, window in ipairs(hl.get_workspace_windows(tostring(current))) do
         if not set_of(window) then
