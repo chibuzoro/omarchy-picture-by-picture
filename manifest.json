@@ -2,17 +2,21 @@
   "schemaVersion": 1,
   "id": "chibuzoro.picture-by-picture",
   "name": "Picture-by-picture",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "author": "chibuzoro",
   "license": "MIT",
   "description": "Picture-by-picture by software for one monitor with two inputs: the second input's workspaces share the screen with the main one, which keeps its full resolution and refresh rate.",
-  "kinds": ["bar-widget"],
-  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
   "barWidget": {
     "displayName": "Picture-by-picture",
-    "description": "Shows whether picture-by-picture is on and which workspace the pane holds. Click to turn it on or off.",
+    "description": "Turns picture-by-picture on and off and, while it is on, shows the pane's workspaces the way the workspace row shows a monitor's.",
     "category": "Compositor",
     "allowMultiple": false,
-    "defaultSection": "right"
+    "defaultSection": "left"
   }
 }

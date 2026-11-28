@@ -3,5 +3,6 @@
   "tooltip.unplugged": "Picture-by-picture is on because %1 is unplugged. Plug it back in to turn it off.",
   "tooltip.off": "Picture-by-picture is off: %1 is a screen of its own, which shows only while the monitor's own picture-by-picture mode is on. Click to turn picture-by-picture on.",
   "side.left": "left",
-  "side.right": "right"
+  "side.right": "right",
+  "tooltip.key": "%1's workspace in the pane: Super + %2"
 }

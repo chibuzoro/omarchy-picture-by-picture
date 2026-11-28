@@ -63,6 +63,20 @@ local pane_focus = false
 -- Defined with the keys below; run after every monitor change.
 local fold
 
+local function set_of(window)
+  local tags = window and window.tags
+  if type(tags) ~= "table" then
+    return nil
+  end
+  for _, tag in ipairs(tags) do
+    local id = tag:match("^pane(%d+)%*?$")
+    if id then
+      return tonumber(id)
+    end
+  end
+  return nil
+end
+
 local function save()
   local file = io.open(STATE_FILE, "w")
   if not file then
@@ -89,9 +103,27 @@ local function save()
       if manual then
         manual:close()
       end
-      status:write(string.format('{"pbp":true,"cause":"%s","side":"%s","key":%d,"input":"%s","main":"%s"}\n',
+      -- One entry per key that shows a pane workspace, as the bar's own
+      -- workspace row has one per workspace: whether it holds windows.
+      local occupied = {}
+      for _, window in ipairs(hl.get_windows()) do
+        local id = set_of(window)
+        if id then
+          occupied[id] = true
+        end
+      end
+      local first, last = 1, MAIN_KEYS
+      if main_is_host then
+        first, last = MAIN_KEYS + 1, SLOTS
+      end
+      local entries = {}
+      for key_slot = first, last do
+        local id = pane.block * SLOTS + key_slot - first + 1
+        entries[#entries + 1] = string.format('{"index":%d,"occupied":%s}', key_slot, occupied[id] and "true" or "false")
+      end
+      status:write(string.format('{"pbp":true,"cause":"%s","side":"%s","key":%d,"input":"%s","main":"%s","keys":[%s]}\n',
         by_toggle and "toggle" or "unplugged", pane.side, (main_is_host and (MAIN_KEYS + slot) or slot) % 10,
-        main_is_host and PANE_INPUT or LEFT_INPUT, main_is_host and LEFT_INPUT or PANE_INPUT))
+        main_is_host and PANE_INPUT or LEFT_INPUT, main_is_host and LEFT_INPUT or PANE_INPUT, table.concat(entries, ",")))
     else
       status:write(string.format('{"pbp":false,"input":"%s"}\n', PANE_INPUT))
     end
@@ -119,19 +151,6 @@ local function ours(monitor)
   return MONITOR ~= "" and monitor ~= nil and not monitor.is_mirror and (monitor.description or ""):sub(1, #MONITOR) == MONITOR
 end
 
-local function set_of(window)
-  local tags = window and window.tags
-  if type(tags) ~= "table" then
-    return nil
-  end
-  for _, tag in ipairs(tags) do
-    local id = tag:match("^pane(%d+)%*?$")
-    if id then
-      return tonumber(id)
-    end
-  end
-  return nil
-end
 
 local function addr(window)
   return "address:" .. window.address
@@ -239,6 +258,25 @@ local function later(fn, ms)
     fn()
   end, { type = "oneshot", timeout = ms or 1500 })
   pending[timer] = true
+end
+
+-- The bar's pane row shows which pane workspaces hold windows, so its status
+-- follows windows opening, closing and moving while the pane is there.
+local status_due = false
+
+local function save_soon()
+  if not pane or status_due then
+    return
+  end
+  status_due = true
+  later(function()
+    status_due = false
+    save()
+  end, 100)
+end
+
+for _, event in ipairs({ "window.open", "window.destroy", "window.move_to_workspace" }) do
+  hl.on(event, save_soon)
 end
 
 -- Unplug and replug ----------------------------------------------------------
@@ -573,6 +611,9 @@ later(function()
   apply_modes()
   fold()
   fix_views()
+  -- Windows and their tags can't be read while the config loads, so the bar's
+  -- status is written again once it has.
+  save()
 end, 500)
 
 -- Layout ----------------------------------------------------------------------
@@ -698,6 +739,7 @@ local function send(window, id)
     move(window, host_workspace().name)
   end
   refresh()
+  save_soon()
 end
 
 local function other_side(direction)
@@ -840,6 +882,7 @@ for _, direction in ipairs({ "l", "r" }) do
     elseif not toward_pane and set_of(window) then
       tag(window, "-pane" .. set_of(window))
       refresh()
+      save_soon()
       pane_focus = false
     else
       fallback()

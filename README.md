@@ -29,9 +29,15 @@ and HDMI's workspaces fill a pane on the side HDMI had.
 New windows open on the side that has focus. Windows on DisplayPort's
 workspaces 6-10 move to HDMI's 1-5, since those keys belong to HDMI.
 
-The bar widget shows the split icon and the key of the pane's workspace while
-picture-by-picture is on, and two monitors while it is off. Clicking it turns
-picture-by-picture on or off.
+The bar widget is a button that turns picture-by-picture on and off. While it
+is on, the widget also shows the pane's workspaces the way Omarchy's workspace
+row shows a monitor's: their keys (6 to 0), faded while empty, the one on
+screen drawn as a square; click one to show it, or scroll along the row. Put
+the widget right after the workspace row so the two read as one:
+
+```bash
+omarchy bar move chibuzoro.picture-by-picture --after omarchy.workspaces
+```
 
 ## Requirements
 
