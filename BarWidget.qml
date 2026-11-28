@@ -31,6 +31,10 @@ BarWidget {
   // The screen the pane is on, and the share of its width the pane takes.
   property string host: ""
   property real share: 0
+  // Where the pane's row sits within the pane's part of the bar, and how far
+  // it keeps from the bar's own widgets (pbp-settings.lua).
+  property string rowPosition: "center"
+  property int rowGap: 24
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -63,6 +67,9 @@ BarWidget {
     root.host = /^[A-Za-z0-9-]{1,32}$/.test(host) ? host : ""
     var share = Number(parsed.share)
     root.share = isFinite(share) && share > 0 && share < 1 ? share : 0
+    root.rowPosition = ["left", "center", "right"].indexOf(parsed.rowPosition) !== -1 ? parsed.rowPosition : "center"
+    var gap = Number(parsed.rowGap)
+    root.rowGap = Number.isInteger(gap) && gap >= 0 && gap <= 200 ? gap : 24
   }
 
   FileView {
@@ -111,23 +118,24 @@ BarWidget {
   readonly property bool fullscreen: root.monitor !== null && root.monitor.activeWorkspace !== null
     && root.monitor.activeWorkspace.hasFullscreen === true
 
-  // Where the row goes: the pane's left edge, indented as the bar indents its
-  // left section, unless a widget of the bar's own is there. Two monitors give
-  // the second input a bar of its own; here the pane shares the main input's,
-  // whose center sits about where a half-and-half pane starts. So the row
-  // moves past any bar widget it would overlap, and goes back into the button
-  // when it fits nowhere before the bar's right section.
+  // Where the row goes. Two monitors give the second input a bar of its own;
+  // here the pane shares the main input's bar, whose own widgets (the clock
+  // and the icons around it, the right-hand icons, this button) can be
+  // anywhere in the pane's part of it, and move or grow. So the row goes in
+  // the free stretch of the pane's part nearest the chosen position, keeping
+  // rowGap clear of every bar widget, and back beside the button when no
+  // stretch is long enough.
   property real rowWidth: 0
   property real rowX: root.paneX + Style.space(8)
   property bool rowFits: true
 
+  // Every bar widget's span on the bar, this button included.
   function barWidgetSpans() {
     var window = root.QsWindow.window
     var spans = []
     function walk(item) {
       if (!item || !item.visible) return
-      if (item !== root && typeof item.moduleName === "string" && item.moduleName !== ""
-          && item.moduleName !== root.moduleName && item.width > 0) {
+      if (typeof item.moduleName === "string" && item.moduleName !== "" && item.width > 0) {
         var at = item.mapToItem(null, 0, 0)
         spans.push({ left: at.x, right: at.x + item.width })
         return
@@ -141,30 +149,51 @@ BarWidget {
   }
 
   function placeRow() {
-    var gap = Style.space(8)
-    var x = root.paneX + gap
+    if (!root.screen) return
+    var indent = Style.space(8)
+    var gap = Style.space(root.rowGap)
     var width = root.rowWidth
+    var low = root.paneX + indent
+    var high = root.screen.width - indent
+
+    // The pane's part of the bar, less every widget and the gap around it.
+    var free = []
+    var cursor = low
     var spans = root.barWidgetSpans()
-    for (var i = 0; i < spans.length; i++) {
-      if (x < spans[i].right + gap && x + width + gap > spans[i].left) x = spans[i].right + gap
+    for (var i = 0; i < spans.length && cursor < high; i++) {
+      var from = spans[i].left - gap
+      var to = spans[i].right + gap
+      if (to <= cursor) continue
+      if (from > cursor) free.push({ from: cursor, to: Math.min(from, high) })
+      cursor = Math.max(cursor, to)
     }
-    // The first widget of the right section, or the screen's end: the row
-    // has to end before it.
-    var limit = root.screen ? root.screen.width : 0
-    var buttonAt = root.mapToItem(null, 0, 0).x
-    if (buttonAt > x) limit = Math.min(limit, buttonAt)
-    for (var j = 0; j < spans.length; j++) {
-      if (spans[j].left >= x) { limit = Math.min(limit, spans[j].left); break }
+    if (cursor < high) free.push({ from: cursor, to: high })
+
+    var want = root.rowPosition === "left" ? low
+      : root.rowPosition === "right" ? high - width
+      : (root.paneX + root.screen.width) / 2 - width / 2
+
+    var best = null
+    var bestDistance = Infinity
+    for (var j = 0; j < free.length; j++) {
+      if (free[j].to - free[j].from < width) continue
+      var x = Math.min(Math.max(want, free[j].from), free[j].to - width)
+      var distance = Math.abs(x - want)
+      if (distance < bestDistance) { best = x; bestDistance = distance }
     }
-    root.rowFits = x + width + gap <= limit
-    root.rowX = x
+
+    root.rowFits = best !== null
+    if (best !== null) root.rowX = Math.round(best)
   }
 
   onPaneXChanged: Qt.callLater(root.placeRow)
   onRowWidthChanged: Qt.callLater(root.placeRow)
+  onRowPositionChanged: Qt.callLater(root.placeRow)
+  onRowGapChanged: Qt.callLater(root.placeRow)
 
-  // Bar widgets change width (the clock's text, a weather reading coming in),
-  // so the row is placed again now and then while it is shown.
+  // Bar widgets change width, move between sections, come and go (the
+  // clock's text, a weather reading, an update notice), so the row is placed
+  // again every second while it is wanted.
   Timer {
     interval: 1000
     repeat: true

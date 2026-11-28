@@ -17,6 +17,13 @@ return {
   -- the monitor's own picture-by-picture splits it.
   pane_share = 0.5,
 
+  -- Where the pane's workspace row sits on the bar, within the pane's part of
+  -- it: "left" (at the pane's edge), "center" or "right" (before the bar's
+  -- right-hand icons). It keeps clear of the bar's own widgets wherever they
+  -- are, by at least row_gap (in the bar's spacing units).
+  row_position = "center",
+  row_gap = 24,
+
   -- Turns picture-by-picture on and off.
   toggle_key = "SUPER + CTRL + ALT + P",
 }

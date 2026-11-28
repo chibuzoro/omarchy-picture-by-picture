@@ -50,10 +50,17 @@ row shows a monitor's, and where the second input's own bar would begin: at
 the pane's left edge. They carry their keys (6 to 0), fade while empty, and the
 one on screen is drawn as a square; click one to show it, or scroll along the
 row. The Omarchy menu button follows them, as it follows the workspace row on
-every screen's bar. Two monitors give the second input a bar of its own; here
-the pane shares the main input's, so where the pane's edge falls on one of
-the bar's own widgets (the clock, with a half-and-half split), the row starts
-just after them instead. A fullscreen window covers the row as it covers the bar. With the bar down
+every screen's bar.
+
+Two monitors give the second input a bar of its own; here the pane shares the
+main input's, so where the row goes is a setting, `row_position`: `"center"`
+(the middle of the pane's part of the bar, the default), `"left"` (the pane's
+edge) or `"right"` (before the bar's right-hand icons). Either way it keeps at
+least `row_gap` clear of the bar's own widgets, the clock and the icons around
+it included, wherever they are: it measures them every second while it
+shows, and moves to the free stretch nearest its position as they grow,
+shrink, move or come and go. Where no stretch is long enough, the row goes
+beside the button instead. A fullscreen window covers the row as it covers the bar. With the bar down
 the side of the screen, or the pane on the left (DisplayPort unplugged), the
 row stays beside the button instead.
 
@@ -102,6 +109,8 @@ return {
   second_input = "HDMI",  -- goes into the pane; Super + 6..0
   main_keys = 5,          -- how many of Super + 1..0 belong to the main input
   pane_share = 0.5,       -- the pane's share of the screen's width
+  row_position = "center", -- the pane's workspace row: "left", "center" or "right"
+  row_gap = 24,           -- the least space between it and the bar's own widgets
   toggle_key = "SUPER + CTRL + ALT + P",
 }
 ```

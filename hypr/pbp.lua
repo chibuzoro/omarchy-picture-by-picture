@@ -52,6 +52,16 @@ if PANE_SHARE < 0.1 or PANE_SHARE > 0.9 then
   PANE_SHARE = 0.5
 end
 
+-- Where the pane's workspace row sits on the bar, within the pane's part of
+-- it: "left" at the pane's edge, "center" in its middle, "right" before the
+-- bar's right section. Wherever bar widgets are in the way, it takes the
+-- nearest free place, at least ROW_GAP (in the bar's spacing units) from them.
+local ROW_POSITION = ({ left = "left", center = "center", right = "right" })[user.row_position] or "center"
+local ROW_GAP = tonumber(user.row_gap) or 24
+if ROW_GAP < 0 or ROW_GAP > 200 then
+  ROW_GAP = 24
+end
+
 local TOGGLE_KEY = user.toggle_key or "SUPER + CTRL + ALT + P"
 
 local SLOTS = 10
@@ -131,10 +141,10 @@ local function save()
         local id = pane.block * SLOTS + key_slot - first + 1
         entries[#entries + 1] = string.format('{"index":%d,"occupied":%s}', key_slot, occupied[id] and "true" or "false")
       end
-      status:write(string.format('{"pbp":true,"cause":"%s","side":"%s","key":%d,"input":"%s","main":"%s","host":"%s","share":%.4f,"keys":[%s]}\n',
+      status:write(string.format('{"pbp":true,"cause":"%s","side":"%s","key":%d,"input":"%s","main":"%s","host":"%s","share":%.4f,"rowPosition":"%s","rowGap":%d,"keys":[%s]}\n',
         by_toggle and "toggle" or "unplugged", pane.side, (main_is_host and (MAIN_KEYS + slot) or slot) % 10,
         main_is_host and PANE_INPUT or LEFT_INPUT, main_is_host and LEFT_INPUT or PANE_INPUT, pane.host, pane.share,
-        table.concat(entries, ",")))
+        ROW_POSITION, ROW_GAP, table.concat(entries, ",")))
     else
       status:write(string.format('{"pbp":false,"input":"%s"}\n', PANE_INPUT))
     end
