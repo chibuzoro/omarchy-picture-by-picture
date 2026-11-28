@@ -67,7 +67,11 @@ moves an install of this plugin's earlier ids, `chibuzoro.pbp` and
 ```bash
 omarchy plugin update chibuzoro.picture-by-picture
 hyprctl reload
+omarchy restart shell   # when the update changed the bar widget
 ```
+
+The running shell keeps the widget it loaded; `omarchy-shell shell
+reloadPlugins` did not replace it in testing, `omarchy restart shell` did.
 
 ## Settings
 
