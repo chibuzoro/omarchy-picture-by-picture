@@ -43,7 +43,10 @@ local PANE_INPUT = user.second_input or "HDMI"
 
 -- How many workspace keys belong to the main input; the rest of 1-0 go to
 -- the second one.
-local MAIN_KEYS = user.main_keys or 5
+local MAIN_KEYS = math.tointeger(tonumber(user.main_keys)) or 5
+if MAIN_KEYS < 1 or MAIN_KEYS > 9 then
+  MAIN_KEYS = 5
+end
 
 -- The share of the screen's width the pane takes, as the monitor's own
 -- picture-by-picture splits it: half, unless set otherwise.
@@ -927,8 +930,10 @@ local keys = { workspace = {}, click = {}, move = {}, across = {} }
 _G.pbp_keys = keys
 
 keys.other = other_side("+1")
-o.rebind("CTRL + ALT + TAB", "Focus on next monitor", keys.other)
-o.rebind("CTRL + ALT + SHIFT + TAB", "Focus on previous monitor", other_side("-1"))
+-- Each key this module adds or changes says so in the keybindings menu
+-- (Super + K), so searching "picture-by-picture" there lists them all.
+o.rebind("CTRL + ALT + TAB", "Focus on next monitor, or the other side in picture-by-picture", keys.other)
+o.rebind("CTRL + ALT + SHIFT + TAB", "Focus on previous monitor, or the other side in picture-by-picture", other_side("-1"))
 
 -- Super + 1..5 are DisplayPort's workspaces 1-5 and Super + 6..0 are HDMI's
 -- 1-5, wherever each input's workspaces are: on its own screen, or in the pane
@@ -1024,7 +1029,10 @@ for key_slot = 1, SLOTS do
     end
   end
 
-  local label = key_slot <= MAIN_KEYS and ("workspace " .. key_slot) or (PANE_INPUT .. " workspace " .. slot)
+  -- Omarchy's keys reach the focused monitor's workspace; these reach one
+  -- input's, wherever it shows.
+  local label = (prefix .. " workspace " .. slot)
+    .. (key_slot <= MAIN_KEYS and " (picture-by-picture: main side)" or " (picture-by-picture: pane)")
   keys.move[key_slot] = mover(true, carry)
   o.rebind("SUPER + " .. key, "Switch to " .. label, keys.workspace[key_slot])
   o.rebind("SUPER + SHIFT + " .. key, "Move window to " .. label, keys.move[key_slot])
@@ -1075,7 +1083,8 @@ for _, direction in ipairs({ "l", "r" }) do
       fallback()
     end
   end
-  o.rebind("SUPER + SHIFT + CTRL + " .. name, "Move window to " .. (direction == "l" and "left" or "right") .. " monitor", keys.across[direction])
+  o.rebind("SUPER + SHIFT + CTRL + " .. name, "Move window to " .. (direction == "l" and "left" or "right")
+    .. " monitor, or across the picture-by-picture split", keys.across[direction])
 end
 
 -- Picture-by-picture by software ------------------------------------------
@@ -1249,7 +1258,7 @@ keys.toggle = function()
   end
 end
 
-o.bind(TOGGLE_KEY, "Toggle picture-by-picture", keys.toggle)
+o.bind(TOGGLE_KEY, "Toggle picture-by-picture (" .. PANE_INPUT .. "'s workspaces in a pane beside " .. LEFT_INPUT .. ")", keys.toggle)
 
 -- Reachable from a shell too: hyprctl repl 'pbp_state()'
 _G.pbp_state = function()
