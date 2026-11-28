@@ -314,6 +314,79 @@ local function last_shown(name, block)
   return nil
 end
 
+-- An input's own block of workspace numbers, as Omarchy numbers them.
+local function own_block(monitor)
+  local ok, first = pcall(function() return o.workspaces.workspace_id(monitor, 1) end)
+  return ok and type(first) == "number" and block_of(first) or nil
+end
+
+-- With both inputs on, each shows a workspace of its own. When an input comes
+-- back while one of its workspaces sits on the other, Omarchy moves that
+-- workspace home but can leave the input showing an empty one numbered from
+-- the other input's block; and a workspace can land on the wrong input.
+local function fix_views()
+  local inputs = {}
+  for _, monitor in ipairs(hl.get_monitors()) do
+    if ours(monitor) then
+      inputs[#inputs + 1] = monitor
+    end
+  end
+  if #inputs < 2 then
+    return
+  end
+
+  local owner = {}
+  for _, monitor in ipairs(inputs) do
+    local block = own_block(monitor)
+    if block then
+      owner[block] = monitor.name
+    end
+  end
+
+  -- Workspaces with windows on the wrong input go back to their own.
+  for _, workspace in ipairs(hl.get_workspaces()) do
+    if not workspace.special and (workspace.id or 0) > 0 and (workspace.windows or 0) > 0
+      and workspace.monitor and ours(workspace.monitor) then
+      local home = owner[block_of(workspace.id)]
+      if home and home ~= workspace.monitor.name then
+        hl.dispatch(hl.dsp.workspace.move({ workspace = tostring(workspace.id), monitor = home }))
+      end
+    end
+  end
+
+  local focused = hl.get_active_window()
+  local switched = false
+
+  for _, input in ipairs(inputs) do
+    local monitor = hl.get_monitor(input.name)
+    local block = monitor and own_block(monitor)
+    local active = monitor and monitor.active_workspace
+    if block and active and not active.special and block_of(active.id) ~= block then
+      -- The one it showed last, else its lowest with windows, else its first.
+      local pick = last_shown(monitor.name, block)
+      if pick and not hl.get_workspace(pick) then
+        pick = nil
+      end
+      if not pick then
+        for _, workspace in ipairs(hl.get_workspaces()) do
+          if not workspace.special and (workspace.id or 0) > 0 and (workspace.windows or 0) > 0
+            and workspace.monitor and workspace.monitor.name == monitor.name and block_of(workspace.id) == block
+            and (not pick or workspace.id < pick) then
+            pick = workspace.id
+          end
+        end
+      end
+      o.workspaces.focus(pick and (pick - block * SLOTS) or 1, monitor.name)()
+      switched = true
+    end
+  end
+
+  -- Going to a workspace focuses its monitor; give focus back.
+  if switched and focused and hl.get_window("address:" .. focused.address) then
+    hl.dispatch(hl.dsp.focus({ window = "address:" .. focused.address }))
+  end
+end
+
 function remember_on(name, workspace)
   if workspace and not workspace.special and (workspace.id or 0) > 0 then
     local list = history[name] or {}
@@ -470,6 +543,7 @@ hl.on("monitor.added", function(monitor)
       gather()
     end
     fold()
+    fix_views()
     refresh()
   end)
 end)
@@ -492,6 +566,7 @@ later(function()
   end
   apply_modes()
   fold()
+  fix_views()
 end, 500)
 
 -- Layout ----------------------------------------------------------------------

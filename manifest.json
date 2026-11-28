@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "chibuzoro.split-pane",
   "name": "Split pane",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "chibuzoro",
   "license": "MIT",
   "description": "One monitor with two inputs (DisplayPort and HDMI): two monitors when both are on, one screen split in two when one is off, at full resolution and refresh rate.",
