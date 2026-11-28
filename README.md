@@ -5,11 +5,12 @@ LG 45GX950A. The monitor's own picture-by-picture mode shows DisplayPort and
 HDMI side by side, but at a lower refresh rate (75Hz and 60Hz on the
 45GX950A). This plugin does it in software instead: the DisplayPort input keeps
 the whole screen at its full resolution and refresh rate (5120x2160 at 165Hz),
-and HDMI's workspaces fill a pane on the side HDMI had.
+and HDMI's workspaces fill a pane on the side HDMI had, half the screen by
+default.
 
 - **Picture-by-picture on** (<kbd>Super + Ctrl + Alt + P</kbd>, the bar widget,
   or HDMI's cable pulled): one screen, split in two. HDMI's workspaces are in
-  the pane, at the share of the width HDMI had.
+  the pane, half the screen wide unless set otherwise.
 - **Picture-by-picture off**: HDMI is a screen of its own again and gets its
   workspaces back. You see it only while the monitor's own picture-by-picture
   mode is on.
@@ -97,6 +98,7 @@ return {
   main_input = "DP",      -- keeps the screen; Super + 1..5
   second_input = "HDMI",  -- goes into the pane; Super + 6..0
   main_keys = 5,          -- how many of Super + 1..0 belong to the main input
+  pane_share = 0.5,       -- the pane's share of the screen's width
   toggle_key = "SUPER + CTRL + ALT + P",
 }
 ```

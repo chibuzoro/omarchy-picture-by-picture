@@ -45,6 +45,13 @@ local PANE_INPUT = user.second_input or "HDMI"
 -- the second one.
 local MAIN_KEYS = user.main_keys or 5
 
+-- The share of the screen's width the pane takes, as the monitor's own
+-- picture-by-picture splits it: half, unless set otherwise.
+local PANE_SHARE = tonumber(user.pane_share) or 0.5
+if PANE_SHARE < 0.1 or PANE_SHARE > 0.9 then
+  PANE_SHARE = 0.5
+end
+
 local TOGGLE_KEY = user.toggle_key or "SUPER + CTRL + ALT + P"
 
 local SLOTS = 10
@@ -149,6 +156,10 @@ local function load()
 end
 
 load()
+-- A pane already on screen takes a changed setting at the next reload.
+if pane then
+  pane.share = PANE_SHARE
+end
 save()
 
 local function ours(monitor)
@@ -492,11 +503,10 @@ hl.on("monitor.removed", function(gone)
     end
   end
 
-  local gone_width, host_width = gone.width / gone.scale, host.width / host.scale
   pane = {
     host = host.name,
     side = gone.x > host.x and "right" or "left",
-    share = gone_width / (gone_width + host_width),
+    share = PANE_SHARE,
     block = block or 1,
     shown = shown or (block or 1) * SLOTS + 1,
   }
@@ -1156,11 +1166,10 @@ local function pbp_on()
     end
   end
 
-  local second_width, host_width = second.width / second.scale, host.width / host.scale
   pane = {
     host = host.name,
     side = second.x > host.x and "right" or "left",
-    share = second_width / (second_width + host_width),
+    share = PANE_SHARE,
     block = block,
     shown = shown or last_shown(second.name, block) or block * SLOTS + 1,
   }
