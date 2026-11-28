@@ -2,7 +2,7 @@
 # Unwire the picture-by-picture module. Turns picture-by-picture off and
 # brings pane windows back to ordinary workspaces first, so none stay hidden.
 # Keeps ~/.config/hypr/pbp-settings.lua.
-# Then remove the plugin itself: omarchy plugin remove chibuzoro.pbp
+# Then remove the plugin itself: omarchy plugin remove chibuzoro.picture-by-picture
 set -euo pipefail
 
 HYPR_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
@@ -42,4 +42,4 @@ rm -rf "$STATE_DIR"
 running && hyprctl reload >/dev/null || true
 
 echo "Unwired picture-by-picture. Kept $HYPR_DIR/pbp-settings.lua."
-echo "Remove the plugin with: omarchy plugin remove chibuzoro.pbp"
+echo "Remove the plugin with: omarchy plugin remove chibuzoro.picture-by-picture"

@@ -30,6 +30,10 @@ fi
 [[ -L $HYPR_DIR/split-pane.lua ]] && rm -f "$HYPR_DIR/split-pane.lua"
 rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-split-pane"
 
+# From chibuzoro.pbp, this plugin's earlier id: the comment above the require
+# line names the plugin's folder.
+sed -i 's#^-- Picture-by-picture plugin: ~/.config/omarchy/plugins/chibuzoro\.pbp$#-- Picture-by-picture plugin: ~/.config/omarchy/plugins/chibuzoro.picture-by-picture#' "$HYPR_MAIN"
+
 # The module, linked so `omarchy plugin update` updates it.
 target="$HYPR_DIR/pbp.lua"
 if [[ -e $target && ! -L $target ]]; then
@@ -65,7 +69,7 @@ fi
 # Loaded last, after Omarchy's defaults and your own bindings.
 if ! grep -Fq "$REQUIRE_LINE" "$HYPR_MAIN"; then
   cp "$HYPR_MAIN" "$HYPR_MAIN.bak.$(date +%s)"
-  printf '\n-- Picture-by-picture plugin: ~/.config/omarchy/plugins/chibuzoro.pbp\n%s\n' "$REQUIRE_LINE" >>"$HYPR_MAIN"
+  printf '\n-- Picture-by-picture plugin: ~/.config/omarchy/plugins/chibuzoro.picture-by-picture\n%s\n' "$REQUIRE_LINE" >>"$HYPR_MAIN"
   say "Added $REQUIRE_LINE to $HYPR_MAIN"
 else
   say "$HYPR_MAIN already loads the module"

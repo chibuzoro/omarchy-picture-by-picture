@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "id": "chibuzoro.pbp",
+  "id": "chibuzoro.picture-by-picture",
   "name": "Picture-by-picture",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "author": "chibuzoro",
   "license": "MIT",
   "description": "Picture-by-picture by software for one monitor with two inputs: the second input's workspaces share the screen with the main one, which keeps its full resolution and refresh rate.",

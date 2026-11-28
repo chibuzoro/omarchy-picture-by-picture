@@ -8,7 +8,7 @@ import qs.Ui
 // module writes, and turns it on or off when clicked.
 BarWidget {
   id: root
-  moduleName: "chibuzoro.pbp"
+  moduleName: "chibuzoro.picture-by-picture"
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 

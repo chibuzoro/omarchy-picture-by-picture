@@ -43,8 +43,8 @@ Tested on Omarchy edge (4.0.0.r8512) with Hyprland 0.57.2, on an LG 45GX950A.
 ## Install
 
 ```bash
-omarchy plugin add https://github.com/chibuzoro/omarchy-pbp.git --enable
-~/.config/omarchy/plugins/chibuzoro.pbp/bin/setup
+omarchy plugin add https://github.com/chibuzoro/omarchy-picture-by-picture.git --enable
+~/.config/omarchy/plugins/chibuzoro.picture-by-picture/bin/setup
 ```
 
 `bin/setup` links the Hyprland module into `~/.config/hypr/pbp.lua`, writes
@@ -52,13 +52,14 @@ omarchy plugin add https://github.com/chibuzoro/omarchy-pbp.git --enable
 are connected), adds `require("hypr.pbp")` to the end of
 `~/.config/hypr/hyprland.lua`, and reloads Hyprland. It is safe to run again;
 run it after `omarchy refresh hyprland`, which resets `hyprland.lua`. It also
-moves an install of the earlier `chibuzoro.split-pane` plugin over (remove
-that plugin with `omarchy plugin remove chibuzoro.split-pane`).
+moves an install of this plugin's earlier ids, `chibuzoro.pbp` and
+`chibuzoro.split-pane`, over; remove the old one afterwards with
+`omarchy plugin remove <old id>`.
 
 ## Update
 
 ```bash
-omarchy plugin update chibuzoro.pbp
+omarchy plugin update chibuzoro.picture-by-picture
 hyprctl reload
 ```
 
@@ -81,8 +82,8 @@ Nothing happens while `monitor` is empty.
 ## Uninstall
 
 ```bash
-~/.config/omarchy/plugins/chibuzoro.pbp/bin/unsetup
-omarchy plugin remove chibuzoro.pbp
+~/.config/omarchy/plugins/chibuzoro.picture-by-picture/bin/unsetup
+omarchy plugin remove chibuzoro.picture-by-picture
 ```
 
 `bin/unsetup` turns picture-by-picture off and brings pane windows back to
