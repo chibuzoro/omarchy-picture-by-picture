@@ -193,12 +193,38 @@ BarWidget {
           left: true
         }
         margins.left: root.paneX + Style.space(8)
-        implicitWidth: paneRow.implicitWidth
+        implicitWidth: paneStart.implicitWidth
         implicitHeight: root.barSize
 
-        PaneRow {
-          id: paneRow
+        // What the second input's own bar starts with: its workspace row, then
+        // the Omarchy menu button, spaced as the bar spaces its left section.
+        Row {
+          id: paneStart
           anchors.verticalCenter: parent.verticalCenter
+          spacing: 0
+
+          PaneRow {
+            anchors.verticalCenter: parent.verticalCenter
+          }
+
+          Item {
+            width: root.trailingGap
+            height: 1
+          }
+
+          BarIconButton {
+            anchors.verticalCenter: parent.verticalCenter
+            bar: root.bar
+            text: "\ue900"
+            fontFamily: "omarchy"
+            onPressed: function(mouseButton) {
+              if (!root.bar) return
+              if (mouseButton === Qt.RightButton) root.bar.run("xdg-terminal-exec")
+              else if (!root.bar.shell || typeof root.bar.shell.toggle !== "function"
+                || !root.bar.shell.toggle("omarchy.menu", JSON.stringify({ menu: "root" })))
+                root.bar.run("omarchy-shell shell toggle omarchy.menu '{\"menu\":\"root\"}'")
+            }
+          }
         }
       }
     }

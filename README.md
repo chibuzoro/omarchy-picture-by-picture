@@ -34,7 +34,8 @@ is on, the pane's workspaces also show on the bar, the way Omarchy's workspace
 row shows a monitor's, and where the second input's own bar would begin: at
 the pane's left edge. They carry their keys (6 to 0), fade while empty, and the
 one on screen is drawn as a square; click one to show it, or scroll along the
-row. A fullscreen window covers the row as it covers the bar. With the bar down
+row. The Omarchy menu button follows them, as it follows the workspace row on
+every screen's bar. A fullscreen window covers the row as it covers the bar. With the bar down
 the side of the screen, or the pane on the left (DisplayPort unplugged), the
 row stays beside the button instead.
 
