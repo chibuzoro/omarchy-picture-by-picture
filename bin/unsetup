@@ -15,7 +15,7 @@ if running; then
   # Picture-by-picture turned on by the key goes off, and the second input's
   # windows go back to it.
   if [[ -s $STATE_DIR/pbp ]]; then
-    hyprctl dispatch 'pbp_keys.toggle()' >/dev/null || true
+    hyprctl dispatch 'pbp_keys.toggle' >/dev/null || true
     sleep 2
   fi
   # Windows of an input whose cable is out go to ordinary workspaces under

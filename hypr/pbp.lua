@@ -121,9 +121,10 @@ local function save()
         local id = pane.block * SLOTS + key_slot - first + 1
         entries[#entries + 1] = string.format('{"index":%d,"occupied":%s}', key_slot, occupied[id] and "true" or "false")
       end
-      status:write(string.format('{"pbp":true,"cause":"%s","side":"%s","key":%d,"input":"%s","main":"%s","keys":[%s]}\n',
+      status:write(string.format('{"pbp":true,"cause":"%s","side":"%s","key":%d,"input":"%s","main":"%s","host":"%s","share":%.4f,"keys":[%s]}\n',
         by_toggle and "toggle" or "unplugged", pane.side, (main_is_host and (MAIN_KEYS + slot) or slot) % 10,
-        main_is_host and PANE_INPUT or LEFT_INPUT, main_is_host and LEFT_INPUT or PANE_INPUT, table.concat(entries, ",")))
+        main_is_host and PANE_INPUT or LEFT_INPUT, main_is_host and LEFT_INPUT or PANE_INPUT, pane.host, pane.share,
+        table.concat(entries, ",")))
     else
       status:write(string.format('{"pbp":false,"input":"%s"}\n', PANE_INPUT))
     end
@@ -757,7 +758,7 @@ local function other_side(direction)
 end
 
 -- Every key action, also reachable from a shell:
---   hyprctl dispatch 'pbp_keys.workspace[3]()'
+--   hyprctl dispatch 'pbp_keys.workspace[3]'
 local keys = { workspace = {}, move = {}, across = {} }
 _G.pbp_keys = keys
 
