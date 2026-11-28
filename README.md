@@ -53,14 +53,15 @@ row. The Omarchy menu button follows them, as it follows the workspace row on
 every screen's bar.
 
 Two monitors give the second input a bar of its own; here the pane shares the
-main input's, so where the row goes is a setting, `row_position`: `"center"`
-(the middle of the pane's part of the bar, the default), `"left"` (the pane's
-edge) or `"right"` (before the bar's right-hand icons). Either way it keeps at
-least `row_gap` clear of the bar's own widgets, the clock and the icons around
-it included, wherever they are: it measures them every second while it
-shows, and moves to the free stretch nearest its position as they grow,
-shrink, move or come and go. Where no stretch is long enough, the row goes
-beside the button instead. A fullscreen window covers the row as it covers the bar. With the bar down
+main input's, so where the row goes is a setting, `row_position`: `"left"`
+(right after the main input's workspace row and the menu button), `"center"`
+(after the clock and the icons around it, the default) or `"right"` (before
+the right-hand icons). It follows those groups as you move widgets between
+the bar's sections (it reads the bar's layout), and keeps at least `row_gap`
+clear of every bar widget: it measures them every second while it shows, and
+moves to the free stretch nearest its place as they grow, shrink, move or
+come and go. Where no stretch is long enough, the row goes beside the button
+instead. A fullscreen window covers the row as it covers the bar. With the bar down
 the side of the screen, or the pane on the left (DisplayPort unplugged), the
 row stays beside the button instead.
 
@@ -109,7 +110,7 @@ return {
   second_input = "HDMI",  -- goes into the pane; Super + 6..0
   main_keys = 5,          -- how many of Super + 1..0 belong to the main input
   pane_share = 0.5,       -- the pane's share of the screen's width
-  row_position = "center", -- the pane's workspace row: "left", "center" or "right"
+  row_position = "center", -- the pane's workspace row: after the left group, the center group, or before the right
   row_gap = 24,           -- the least space between it and the bar's own widgets
   toggle_key = "SUPER + CTRL + ALT + P",
 }

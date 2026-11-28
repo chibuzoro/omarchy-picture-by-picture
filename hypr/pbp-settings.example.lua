@@ -17,10 +17,11 @@ return {
   -- the monitor's own picture-by-picture splits it.
   pane_share = 0.5,
 
-  -- Where the pane's workspace row sits on the bar, within the pane's part of
-  -- it: "left" (at the pane's edge), "center" or "right" (before the bar's
-  -- right-hand icons). It keeps clear of the bar's own widgets wherever they
-  -- are, by at least row_gap (in the bar's spacing units).
+  -- Where the pane's workspace row sits on the bar: "left" (right after the
+  -- main input's workspace row and the menu button), "center" (after the
+  -- clock and the icons around it) or "right" (before the right-hand icons).
+  -- It keeps clear of the bar's own widgets wherever they are, by at least
+  -- row_gap (in the bar's spacing units).
   row_position = "center",
   row_gap = 24,
 

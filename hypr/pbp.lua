@@ -52,9 +52,10 @@ if PANE_SHARE < 0.1 or PANE_SHARE > 0.9 then
   PANE_SHARE = 0.5
 end
 
--- Where the pane's workspace row sits on the bar, within the pane's part of
--- it: "left" at the pane's edge, "center" in its middle, "right" before the
--- bar's right section. Wherever bar widgets are in the way, it takes the
+-- Where the pane's workspace row sits on the bar: "left" after the bar's left
+-- section (the main input's workspace row and the menu button), "center"
+-- after its center sections (the clock and the icons around it), "right"
+-- before its right section. Wherever bar widgets are in the way, it takes the
 -- nearest free place, at least ROW_GAP (in the bar's spacing units) from them.
 local ROW_POSITION = ({ left = "left", center = "center", right = "right" })[user.row_position] or "center"
 local ROW_GAP = tonumber(user.row_gap) or 24

@@ -118,13 +118,54 @@ BarWidget {
   readonly property bool fullscreen: root.monitor !== null && root.monitor.activeWorkspace !== null
     && root.monitor.activeWorkspace.hasFullscreen === true
 
+  // Which section each of the bar's widgets is in, from the bar's layout:
+  // { id: "left" | "center" | "right" }. Read from the user's shell.json, or
+  // Omarchy's default when there is none, and again whenever it changes.
+  property var sections: ({})
+
+  function readSections(text) {
+    var parsed = {}
+    try { parsed = JSON.parse(text) } catch (e) { parsed = {} }
+    var layout = parsed && parsed.bar && parsed.bar.layout ? parsed.bar.layout : {}
+    var next = {}
+    var groups = { left: ["left"], center: ["centerBegin", "center", "centerEnd"], right: ["right"] }
+    for (var group in groups) {
+      for (var i = 0; i < groups[group].length; i++) {
+        var list = layout[groups[group][i]]
+        if (!Array.isArray(list)) continue
+        for (var j = 0; j < list.length; j++) {
+          if (list[j] && typeof list[j].id === "string") next[list[j].id] = group
+        }
+      }
+    }
+    root.sections = next
+    Qt.callLater(root.placeRow)
+  }
+
+  FileView {
+    id: userLayout
+    path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/omarchy/shell.json"
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.readSections(text())
+    onLoadFailed: defaultLayout.reload()
+    onFileChanged: reload()
+  }
+
+  FileView {
+    id: defaultLayout
+    path: (Quickshell.env("OMARCHY_PATH") || "/usr/share/omarchy") + "/config/omarchy/shell.json"
+    printErrors: false
+    onLoaded: root.readSections(text())
+  }
+
   // Where the row goes. Two monitors give the second input a bar of its own;
-  // here the pane shares the main input's bar, whose own widgets (the clock
-  // and the icons around it, the right-hand icons, this button) can be
-  // anywhere in the pane's part of it, and move or grow. So the row goes in
-  // the free stretch of the pane's part nearest the chosen position, keeping
-  // rowGap clear of every bar widget, and back beside the button when no
-  // stretch is long enough.
+  // here the pane shares the main input's, so the row takes a place among the
+  // bar's own widgets (row_position): after the left section, after the
+  // center sections, or before the right section. The bar's widgets can move
+  // between sections and grow, so the row goes in the free stretch nearest
+  // that place, keeping rowGap clear of every bar widget, and back beside the
+  // button when no stretch is long enough.
   property real rowWidth: 0
   property real rowX: root.paneX + Style.space(8)
   property bool rowFits: true
@@ -137,7 +178,7 @@ BarWidget {
       if (!item || !item.visible) return
       if (typeof item.moduleName === "string" && item.moduleName !== "" && item.width > 0) {
         var at = item.mapToItem(null, 0, 0)
-        spans.push({ left: at.x, right: at.x + item.width })
+        spans.push({ id: item.moduleName, left: at.x, right: at.x + item.width })
         return
       }
       var children = item.children || []
@@ -153,7 +194,7 @@ BarWidget {
     var indent = Style.space(8)
     var gap = Style.space(root.rowGap)
     var width = root.rowWidth
-    var low = root.paneX + indent
+    var low = indent
     var high = root.screen.width - indent
 
     // The pane's part of the bar, less every widget and the gap around it.
@@ -169,9 +210,20 @@ BarWidget {
     }
     if (cursor < high) free.push({ from: cursor, to: high })
 
-    var want = root.rowPosition === "left" ? low
-      : root.rowPosition === "right" ? high - width
-      : (root.paneX + root.screen.width) / 2 - width / 2
+    // Each position follows a group of the bar's widgets, as measured now:
+    // "left" after the left section (the main input's workspace row and the
+    // menu button), "center" after the center sections (the clock and the
+    // icons around it), "right" before the right section.
+    var leftEnd = null, centerEnd = null, rightStart = null
+    for (var k = 0; k < spans.length; k++) {
+      var section = root.sections[spans[k].id]
+      if (section === "left") leftEnd = leftEnd === null ? spans[k].right : Math.max(leftEnd, spans[k].right)
+      else if (section === "center") centerEnd = centerEnd === null ? spans[k].right : Math.max(centerEnd, spans[k].right)
+      else if (section === "right") rightStart = rightStart === null ? spans[k].left : Math.min(rightStart, spans[k].left)
+    }
+    var want = root.rowPosition === "left" ? (leftEnd === null ? low : leftEnd + gap)
+      : root.rowPosition === "right" ? (rightStart === null ? high : rightStart - gap) - width
+      : (centerEnd === null ? root.screen.width / 2 : centerEnd + gap)
 
     var best = null
     var bestDistance = Infinity
