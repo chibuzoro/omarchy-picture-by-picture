@@ -1,5 +1,5 @@
--- Settings for omarchy-split-pane. The installer copies this to
--- ~/.config/hypr/split-pane-settings.lua, which updates never touch.
+-- Settings for omarchy-pbp. bin/setup copies this to
+-- ~/.config/hypr/pbp-settings.lua, which updates never touch.
 return {
   -- The monitor, by the start of its description in `hyprctl monitors`.
   -- Required: nothing happens while it is empty.
@@ -13,6 +13,6 @@ return {
   -- How many of Super + 1..0 belong to the main input.
   main_keys = 5,
 
-  -- Switches the second input off and on.
+  -- Turns picture-by-picture on and off.
   toggle_key = "SUPER + CTRL + ALT + P",
 }

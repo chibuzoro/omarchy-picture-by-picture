@@ -1,33 +1,33 @@
--- omarchy-split-pane: one monitor with two inputs (DisplayPort and HDMI),
--- used as two monitors or as one screen split in two.
+-- omarchy-pbp: picture-by-picture by software, for one monitor with two
+-- inputs (DisplayPort and HDMI).
 --
--- Both inputs on (picture-by-picture): two ordinary monitors, each on its best
--- mode, side by side.
+-- Picture-by-picture off: both inputs are ordinary monitors, each on its best
+-- mode, side by side (the monitor's own picture-by-picture mode shows both).
 --
--- One input off (cable pulled, or Super + Ctrl + Alt + P): the remaining input
--- switches to its best mode, and the missing one lives on as a pane on the
--- side it was on, at the share of the width it had. Its workspaces stay its
--- own and go back to it when it returns.
+-- Picture-by-picture on (Super + Ctrl + Alt + P, or the second input's cable
+-- pulled): the main input runs its full resolution and refresh rate, and the
+-- second input's workspaces fill a pane on the side it was on, at the share
+-- of the width it had. They go back to it when picture-by-picture goes off.
 --
 --   Super + 1..5                 the main input's workspaces 1-5
 --   Super + 6..0                 the second input's workspaces 1-5, on its
 --                                screen or in the pane
 --   Super + Shift [+ Alt] + N    move the window there (Alt: stay put)
---   Super + Shift + Ctrl + arrow move the window across the split
+--   Super + Shift + Ctrl + arrow move the window across
 --   Ctrl + Alt + Tab             focus the other side
---   Super + Ctrl + Alt + P       switch the second input off and on
+--   Super + Ctrl + Alt + P       picture-by-picture on and off
 --
--- Settings live in ~/.config/hypr/split-pane-settings.lua (see the README).
+-- Settings live in ~/.config/hypr/pbp-settings.lua (see the README).
 --
 -- How: a pane window carries the tag pane<id>, <id> being its workspace number
--- on the missing input. The pane's shown workspace sits on the main side's
+-- on the second input. The pane's shown workspace sits on the main side's
 -- active one; the others wait on special:pane<id>, which are never shown. The
--- lua:pane layout tiles the two sides. Pane state is kept in a file so it
--- outlives config reloads.
+-- lua:pane layout tiles the two sides. State is kept in files so it outlives
+-- config reloads.
 
 local paths = require("default.hypr.paths")
 
-local ok, user = pcall(require, "hypr.split-pane-settings")
+local ok, user = pcall(require, "hypr.pbp-settings")
 if not ok or type(user) ~= "table" then
   user = {}
 end
@@ -48,7 +48,7 @@ local MAIN_KEYS = user.main_keys or 5
 local TOGGLE_KEY = user.toggle_key or "SUPER + CTRL + ALT + P"
 
 local SLOTS = 10
-local STATE_DIR = paths.state_home .. "/omarchy-split-pane"
+local STATE_DIR = paths.state_home .. "/omarchy-pbp"
 local STATE_FILE = STATE_DIR .. "/pane"
 local STATUS_FILE = STATE_DIR .. "/status.json"
 
@@ -77,17 +77,23 @@ local function save()
   end
   file:close()
 
-  -- What the bar widget shows: whether the screen is split, on which side the
-  -- pane is, and the key that shows its current workspace.
+  -- What the bar widget shows: whether picture-by-picture is on and why, the
+  -- side the pane is on, and the key that shows its current workspace.
   local status = io.open(STATUS_FILE, "w")
   if status then
     if pane then
       local slot = pane.shown - pane.block * SLOTS
-      local key = pane.host:sub(1, #LEFT_INPUT) == LEFT_INPUT and (MAIN_KEYS + slot) or slot
-      status:write(string.format('{"split":true,"side":"%s","key":%d,"input":"%s"}\n', pane.side, key % 10,
-        pane.host:sub(1, #LEFT_INPUT) == LEFT_INPUT and PANE_INPUT or LEFT_INPUT))
+      local main_is_host = pane.host:sub(1, #LEFT_INPUT) == LEFT_INPUT
+      local manual = io.open(STATE_DIR .. "/pbp", "r")
+      local by_toggle = manual and (manual:read("*l") or "") ~= ""
+      if manual then
+        manual:close()
+      end
+      status:write(string.format('{"pbp":true,"cause":"%s","side":"%s","key":%d,"input":"%s","main":"%s"}\n',
+        by_toggle and "toggle" or "unplugged", pane.side, (main_is_host and (MAIN_KEYS + slot) or slot) % 10,
+        main_is_host and PANE_INPUT or LEFT_INPUT, main_is_host and LEFT_INPUT or PANE_INPUT))
     else
-      status:write('{"split":false}\n')
+      status:write(string.format('{"pbp":false,"input":"%s"}\n', PANE_INPUT))
     end
     status:close()
   end
@@ -238,7 +244,7 @@ end
 -- Unplug and replug ----------------------------------------------------------
 
 local function restore(name)
-  local shown = pane.shown
+  local shown = pane and pane.shown
   local sets = {}
   for _, window in ipairs(hl.get_windows()) do
     local id = set_of(window)
@@ -261,7 +267,7 @@ local function restore(name)
   end
 
   local monitor = hl.get_monitor(name)
-  if monitor and hl.get_workspace(shown) then
+  if monitor and shown and hl.get_workspace(shown) then
     monitor:set_workspace(tostring(shown))
   end
   refresh()
@@ -709,9 +715,9 @@ local function other_side(direction)
 end
 
 -- Every key action, also reachable from a shell:
---   hyprctl dispatch 'pane_keys.workspace[3]()'
+--   hyprctl dispatch 'pbp_keys.workspace[3]()'
 local keys = { workspace = {}, move = {}, across = {} }
-_G.pane_keys = keys
+_G.pbp_keys = keys
 
 keys.other = other_side("+1")
 o.rebind("CTRL + ALT + TAB", "Focus on next monitor", keys.other)
@@ -842,69 +848,182 @@ for _, direction in ipairs({ "l", "r" }) do
   o.rebind("SUPER + SHIFT + CTRL + " .. name, "Move window to " .. (direction == "l" and "left" or "right") .. " monitor", keys.across[direction])
 end
 
--- Split by software ------------------------------------------------------------
+-- Picture-by-picture by software ------------------------------------------
 --
--- Switching the HDMI output off does what pulling its cable does: its
--- workspaces become the pane. Switching it back on returns them. Kept in a
--- file so a config reload, which would otherwise turn the output back on,
--- leaves it off.
+-- Turning it on mirrors the second input onto the main one. Hyprland then
+-- stops giving the second input a screen of its own straight away, where
+-- switching the output off blocks Hyprland for about 3.5 seconds (measured on
+-- an LG 45GX950A over HDMI), and its workspaces become the pane. Turning it
+-- off ends the mirror and returns them. Mirroring raises no monitor events, so
+-- both directions do their own moving. Kept in a file so a config reload
+-- keeps it on.
 
-local OFF_FILE = STATE_DIR .. "/off"
+local ON_FILE = STATE_DIR .. "/pbp"
 
--- The output switched off and the scale it had, or nil.
-local function read_off()
-  local file = io.open(OFF_FILE, "r")
+-- The mirrored input and the input it mirrors, or nil.
+local function read_on()
+  local file = io.open(ON_FILE, "r")
   if not file then
     return nil
   end
   local line = file:read("*l") or ""
   file:close()
-  local name, scale = line:match("^([^\t]+)\t?([%d.]*)$")
-  if not name then
-    return nil
-  end
-  return name, tonumber(scale)
+  return line:match("^([^\t]+)\t([^\t]+)$")
 end
 
-local function write_off(name, scale)
-  local file = io.open(OFF_FILE, "w")
+local function write_on(name, host)
+  local file = io.open(ON_FILE, "w")
   if not file then
     os.execute("mkdir -p " .. o.shell_quote(STATE_DIR))
-    file = io.open(OFF_FILE, "w")
+    file = io.open(ON_FILE, "w")
   end
   if file then
-    file:write(name and (name .. "\t" .. tostring(scale or "")) or "")
+    file:write(name and (name .. "\t" .. host) or "")
     file:close()
   end
 end
 
-local off = read_off()
-if off then
-  hl.monitor({ output = off, disabled = true })
+do
+  local name, host = read_on()
+  if name then
+    hl.monitor({ output = name, mirror = host })
+  end
+end
+
+-- A workspace number for `id` in `block`: itself when it belongs there, or the
+-- first number of the block no pane window uses yet.
+local function in_block(id, block, taken)
+  if block_of(id) == block then
+    return id
+  end
+  for slot = 1, SLOTS do
+    local candidate = block * SLOTS + slot
+    if not taken[candidate] and not hl.get_workspace(candidate) then
+      return candidate
+    end
+  end
+  return id
+end
+
+local function pbp_on()
+  if pane then
+    return
+  end
+  local second, host = nil, nil
+  for _, monitor in ipairs(hl.get_monitors()) do
+    if ours(monitor) then
+      if monitor.name:sub(1, #PANE_INPUT) == PANE_INPUT then
+        second = monitor
+      else
+        host = monitor
+      end
+    end
+  end
+  if not second or not host then
+    return
+  end
+
+  local active = second.active_workspace
+  local block = own_block(second) or (active and block_of(active.id)) or 1
+  local host_active = host.active_workspace
+  local host_was = host_active and not host_active.special and host_active.id or nil
+
+  -- Tag the second input's windows with their workspace before Hyprland moves
+  -- the workspaces onto the main input.
+  local taken = {}
+  local shown = nil
+  for _, workspace in ipairs(hl.get_workspaces()) do
+    if not workspace.special and (workspace.id or 0) > 0 and workspace.monitor and workspace.monitor.name == second.name then
+      local id = in_block(workspace.id, block, taken)
+      taken[id] = true
+      if active and workspace.id == active.id then
+        shown = id
+      end
+      for _, window in ipairs(hl.get_workspace_windows(workspace.name)) do
+        if not set_of(window) then
+          tag(window, "+pane" .. id)
+        end
+      end
+    end
+  end
+
+  local second_width, host_width = second.width / second.scale, host.width / host.scale
+  pane = {
+    host = host.name,
+    side = second.x > host.x and "right" or "left",
+    share = second_width / (second_width + host_width),
+    block = block,
+    shown = shown or last_shown(second.name, block) or block * SLOTS + 1,
+  }
+  pane_focus = false
+  write_on(second.name, host.name)
+  save()
+
+  hl.monitor({ output = second.name, mirror = host.name })
+
+  local function settle()
+    local monitor = pane and hl.get_monitor(pane.host)
+    local now = monitor and monitor.active_workspace
+    if host_was and now and now.id ~= host_was and hl.get_workspace(host_was) then
+      monitor:set_workspace(tostring(host_was))
+    end
+    gather()
+    refresh()
+  end
+  settle()
+  later(settle, 300)
+end
+
+local function pbp_off()
+  local name, host = read_on()
+  if not name then
+    return
+  end
+  write_on(nil)
+  local main = hl.get_monitor(host)
+  local scale = main and main.scale or 1
+
+  -- Straight onto its best mode and place: a second mode change a moment
+  -- later stalls Hyprland again.
+  local mode, position = "preferred", "auto"
+  for _, monitor in ipairs(hl.get_monitors({ all = true })) do
+    if monitor.name == name then
+      local best = best_mode(monitor)
+      if best then
+        mode = string.format("%dx%d@%.2f", best.width, best.height, best.refresh_rate)
+      end
+    end
+  end
+  if main then
+    local main_width = math.floor(main.width / main.scale + 0.5)
+    local main_left = main.name:sub(1, #LEFT_INPUT) == LEFT_INPUT
+    if main_left then
+      position = (main.x + main_width) .. "x0"
+    end
+  end
+  hl.monitor({ output = name, mode = mode, position = position, scale = scale, mirror = "" })
+  later(function()
+    if hl.get_monitor(name) then
+      restore(name)
+    end
+    apply_modes()
+    fix_views()
+    refresh()
+  end, 300)
 end
 
 keys.toggle = function()
-  local current, scale = read_off()
-  if current then
-    write_off(nil)
-    -- On again at the scale it had; the best mode follows.
-    local host = pane and hl.get_monitor(pane.host)
-    hl.monitor({ output = current, mode = "preferred", position = "auto", scale = scale or (host and host.scale) or 1, disabled = false })
-    return
-  end
-  for _, monitor in ipairs(hl.get_monitors()) do
-    if ours(monitor) and monitor.name:sub(1, #PANE_INPUT) == PANE_INPUT then
-      write_off(monitor.name, monitor.scale)
-      hl.monitor({ output = monitor.name, disabled = true })
-      return
-    end
+  if read_on() then
+    pbp_off()
+  else
+    pbp_on()
   end
 end
 
-o.bind(TOGGLE_KEY, "Toggle split pane (" .. PANE_INPUT .. " off and on)", keys.toggle)
+o.bind(TOGGLE_KEY, "Toggle picture-by-picture", keys.toggle)
 
--- Reachable from a shell too: hyprctl repl 'pane_state()'
-_G.pane_state = function()
+-- Reachable from a shell too: hyprctl repl 'pbp_state()'
+_G.pbp_state = function()
   if not pane then
     return "no pane"
   end

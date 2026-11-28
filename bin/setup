@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Wire the plugin's Hyprland module into ~/.config/hypr. Run once after
+# Wire the picture-by-picture module into ~/.config/hypr. Run once after
 # `omarchy plugin add`, and again after `omarchy refresh hyprland` (which
 # resets hyprland.lua). Safe to run any number of times.
 set -euo pipefail
@@ -7,28 +7,42 @@ set -euo pipefail
 PLUGIN_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 HYPR_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
 HYPR_MAIN="$HYPR_DIR/hyprland.lua"
-REQUIRE_LINE='require("hypr.split-pane")'
+REQUIRE_LINE='require("hypr.pbp")'
 
 say() { printf '%s\n' "$*"; }
-die() { printf 'split-pane setup: %s\n' "$*" >&2; exit 1; }
+die() { printf 'pbp setup: %s\n' "$*" >&2; exit 1; }
 
 [[ -f $HYPR_MAIN ]] || die "$HYPR_MAIN not found. This needs Omarchy's Lua Hyprland config."
 grep -Fq 'require("default.hypr.omarchy")' "$HYPR_MAIN" ||
   die "$HYPR_MAIN does not load Omarchy's defaults (require(\"default.hypr.omarchy\"))."
 
+# From the earlier split-pane plugin: its settings carry over; its link,
+# require line and state go.
+if [[ -f $HYPR_DIR/split-pane-settings.lua && ! -f $HYPR_DIR/pbp-settings.lua ]]; then
+  mv "$HYPR_DIR/split-pane-settings.lua" "$HYPR_DIR/pbp-settings.lua"
+  say "Moved split-pane-settings.lua to pbp-settings.lua"
+fi
+if grep -Eq '^require\("hypr\.split-pane"\)$|^-- Split pane plugin: ' "$HYPR_MAIN"; then
+  cp "$HYPR_MAIN" "$HYPR_MAIN.bak.$(date +%s)"
+  sed -i '/^-- Split pane plugin: /d; /^require("hypr.split-pane")$/d' "$HYPR_MAIN"
+  say "Removed the split-pane plugin's line from $HYPR_MAIN"
+fi
+[[ -L $HYPR_DIR/split-pane.lua ]] && rm -f "$HYPR_DIR/split-pane.lua"
+rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-split-pane"
+
 # The module, linked so `omarchy plugin update` updates it.
-target="$HYPR_DIR/split-pane.lua"
+target="$HYPR_DIR/pbp.lua"
 if [[ -e $target && ! -L $target ]]; then
   mv "$target" "$target.bak.$(date +%s)"
   say "Backed up an existing $target"
 fi
-ln -sfn "$PLUGIN_DIR/hypr/split-pane.lua" "$target"
+ln -sfn "$PLUGIN_DIR/hypr/pbp.lua" "$target"
 say "Linked $target"
 
 # Settings, written once and then left to you.
-settings="$HYPR_DIR/split-pane-settings.lua"
+settings="$HYPR_DIR/pbp-settings.lua"
 if [[ ! -f $settings ]]; then
-  cp "$PLUGIN_DIR/hypr/split-pane-settings.example.lua" "$settings"
+  cp "$PLUGIN_DIR/hypr/pbp-settings.example.lua" "$settings"
   monitor=""
   if command -v hyprctl >/dev/null && command -v jq >/dev/null; then
     # A monitor with two inputs connected shows up as two outputs sharing a description.
@@ -51,7 +65,7 @@ fi
 # Loaded last, after Omarchy's defaults and your own bindings.
 if ! grep -Fq "$REQUIRE_LINE" "$HYPR_MAIN"; then
   cp "$HYPR_MAIN" "$HYPR_MAIN.bak.$(date +%s)"
-  printf '\n-- Split pane plugin: ~/.config/omarchy/plugins/chibuzoro.split-pane\n%s\n' "$REQUIRE_LINE" >>"$HYPR_MAIN"
+  printf '\n-- Picture-by-picture plugin: ~/.config/omarchy/plugins/chibuzoro.pbp\n%s\n' "$REQUIRE_LINE" >>"$HYPR_MAIN"
   say "Added $REQUIRE_LINE to $HYPR_MAIN"
 else
   say "$HYPR_MAIN already loads the module"

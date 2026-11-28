@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
-# Unwire the Hyprland module. Brings pane windows back to ordinary workspaces
-# first, so none stay hidden. Keeps ~/.config/hypr/split-pane-settings.lua.
-# Then remove the plugin itself: omarchy plugin remove chibuzoro.split-pane
+# Unwire the picture-by-picture module. Turns picture-by-picture off and
+# brings pane windows back to ordinary workspaces first, so none stay hidden.
+# Keeps ~/.config/hypr/pbp-settings.lua.
+# Then remove the plugin itself: omarchy plugin remove chibuzoro.pbp
 set -euo pipefail
 
 HYPR_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
 HYPR_MAIN="$HYPR_DIR/hyprland.lua"
-STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-split-pane"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-pbp"
 
 running() { command -v hyprctl >/dev/null && hyprctl version >/dev/null 2>&1; }
 
 if running; then
-  # A second input switched off comes back on, and its windows with it.
-  if [[ -s $STATE_DIR/off ]]; then
-    hyprctl dispatch 'pane_keys.toggle()' >/dev/null || true
-    sleep 3
+  # Picture-by-picture turned on by the key goes off, and the second input's
+  # windows go back to it.
+  if [[ -s $STATE_DIR/pbp ]]; then
+    hyprctl dispatch 'pbp_keys.toggle()' >/dev/null || true
+    sleep 2
   fi
   # Windows of an input whose cable is out go to ordinary workspaces under
   # their own numbers.
@@ -30,14 +32,14 @@ if running; then
     end' >/dev/null || true
 fi
 
-if [[ -f $HYPR_MAIN ]] && grep -Fq 'require("hypr.split-pane")' "$HYPR_MAIN"; then
+if [[ -f $HYPR_MAIN ]] && grep -Fq 'require("hypr.pbp")' "$HYPR_MAIN"; then
   cp "$HYPR_MAIN" "$HYPR_MAIN.bak.$(date +%s)"
-  sed -i '/^-- Split pane plugin: /d; /^require("hypr.split-pane")$/d' "$HYPR_MAIN"
+  sed -i '/^-- Picture-by-picture plugin: /d; /^require("hypr.pbp")$/d' "$HYPR_MAIN"
 fi
-rm -f "$HYPR_DIR/split-pane.lua"
+rm -f "$HYPR_DIR/pbp.lua"
 rm -rf "$STATE_DIR"
 
 running && hyprctl reload >/dev/null || true
 
-echo "Unwired the split pane. Kept $HYPR_DIR/split-pane-settings.lua."
-echo "Remove the plugin with: omarchy plugin remove chibuzoro.split-pane"
+echo "Unwired picture-by-picture. Kept $HYPR_DIR/pbp-settings.lua."
+echo "Remove the plugin with: omarchy plugin remove chibuzoro.pbp"

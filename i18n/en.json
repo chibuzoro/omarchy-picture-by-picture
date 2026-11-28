@@ -1,6 +1,7 @@
 {
-  "tooltip.split": "%1 is off. The %3 pane shows its workspace on Super + %2. Click to turn %1 back on.",
-  "tooltip.dual": "Two monitors. Click to turn the second input off and split the screen.",
+  "tooltip.on": "Picture-by-picture is on. The %1 side shows %2's workspace on Super + %3, and %4 keeps its full refresh rate. Click to turn picture-by-picture off.",
+  "tooltip.unplugged": "Picture-by-picture is on because %1 is unplugged. Plug it back in to turn it off.",
+  "tooltip.off": "Picture-by-picture is off: %1 is a screen of its own, which shows only while the monitor's own picture-by-picture mode is on. Click to turn picture-by-picture on.",
   "side.left": "left",
   "side.right": "right"
 }
