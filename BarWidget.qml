@@ -80,7 +80,7 @@ BarWidget {
   }
 
   function showKey(index) {
-    Hyprland.dispatch("pbp_keys.workspace[" + index + "]")
+    Hyprland.dispatch("pbp_keys.click[" + index + "]")
   }
 
   // A wheel notch moves one entry along the row, holding at either end.

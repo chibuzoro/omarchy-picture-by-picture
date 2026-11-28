@@ -26,6 +26,20 @@ and HDMI's workspaces fill a pane on the side HDMI had.
 | <kbd>Ctrl + Alt + Tab</kbd> | Focus the other monitor | Focus the other side |
 | <kbd>Super + Ctrl + Alt + P</kbd> | Turn picture-by-picture on | Turn it off |
 
+The two sides take focus and the pointer as two monitors do in Omarchy:
+
+- A workspace key for the side that has focus leaves the pointer where it is.
+- A workspace key for the other side moves the pointer there first, to the
+  middle of the window last focused on that side (or of the side, if it holds
+  none), as switching to another monitor's workspace does.
+- Clicking a workspace number on the bar leaves the pointer on the bar.
+- <kbd>Ctrl + Alt + Tab</kbd> moves focus and the pointer to the other side.
+
+One difference remains: on two monitors, switching to an empty workspace
+leaves no window focused. On one screen, Hyprland always focuses a window, so
+the other side's window keeps the keyboard; the empty side still counts as
+focused for the keys.
+
 New windows open on the side that has focus. Windows on DisplayPort's
 workspaces 6-10 move to HDMI's 1-5, since those keys belong to HDMI.
 

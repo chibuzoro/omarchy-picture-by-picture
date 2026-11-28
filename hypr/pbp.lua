@@ -63,6 +63,9 @@ local pane_focus = false
 -- Defined with the keys below; run after every monitor change.
 local fold
 
+-- Defined further down; used by the workspace switch wrapper.
+local focus_in_place, first_on_main, settle_side
+
 local function set_of(window)
   local tags = window and window.tags
   if type(tags) ~= "table" then
@@ -698,10 +701,32 @@ do
     local action = omarchy_focus(slot, monitor_name)
     local function carried(...)
       local monitor = monitor_name and hl.get_monitor(monitor_name) or hl.get_active_monitor()
-      if pane and monitor and monitor.name == pane.host then
-        carry_to(o.workspaces.workspace_id(monitor, slot))
+      if not (pane and monitor and monitor.name == pane.host) then
+        return action(...)
       end
-      return action(...)
+      carry_to(o.workspaces.workspace_id(monitor, slot))
+
+      -- Hyprland moves the pointer to the window last focused on a workspace
+      -- it switches to, and the pane's windows are on that workspace too, so
+      -- it would land in the pane. Where the pointer goes is the caller's to
+      -- say (the workspace keys move it as Omarchy's do between monitors), so
+      -- the switch itself leaves it alone.
+      local no_warps = hl.get_config("cursor.no_warps")
+      hl.config({ cursor = { no_warps = true } })
+      local result = action(...)
+      hl.config({ cursor = { no_warps = no_warps == true } })
+
+      -- A switch of the main side's workspace focuses the main side, as a
+      -- switch on a monitor focuses that monitor: its window, not the pane's.
+      settle_side(false)
+      local focused = hl.get_active_window()
+      if focused and set_of(focused) then
+        local window = first_on_main and first_on_main()
+        if window then
+          focus_in_place(window)
+        end
+      end
+      return result
     end
     -- The keybindings menu replays a bind through the expression it stands for.
     if o.bind_expressions then
@@ -717,9 +742,32 @@ hl.on("workspace.active", function(workspace)
   end
 end)
 
+-- The window last focused on each side, by address, as Hyprland keeps the
+-- last focused window of each monitor.
+local last_focused = { main = nil, pane = nil }
+
+-- Which side has focus follows the focused window, except just after one of
+-- this module's switches. A switch to an empty workspace leaves no window to
+-- focus on that side, and on one monitor Hyprland then focuses a window on the
+-- other side rather than none; the side switched to still counts as focused,
+-- as an empty monitor does.
+local settling = false
+
+function settle_side(in_pane)
+  pane_focus = in_pane
+  settling = true
+  later(function()
+    settling = false
+  end, 250)
+end
+
 hl.on("window.active", function(window)
   if pane and window then
-    pane_focus = set_of(window) ~= nil
+    local in_pane = set_of(window) ~= nil
+    if not settling then
+      pane_focus = in_pane
+    end
+    last_focused[in_pane and "pane" or "main"] = window.address
   end
 end)
 
@@ -755,11 +803,60 @@ end
 -- in the middle of a window focused by a dispatcher, which a workspace switch
 -- from the bar or a key does not do on the main side; with the pointer on the
 -- bar's pane row, it would jump into the window on every switch.
-local function focus_in_place(window)
+function focus_in_place(window)
   local no_warps = hl.get_config("cursor.no_warps")
   hl.config({ cursor = { no_warps = true } })
   hl.dispatch(hl.dsp.focus({ window = addr(window) }))
   hl.config({ cursor = { no_warps = no_warps == true } })
+end
+
+-- Where focusing another monitor puts the pointer: the middle of the window
+-- last focused on it, if that is on screen, else the middle of the monitor.
+-- Here a side stands for a monitor.
+local function center_of(window)
+  local at, size = window.at, window.size
+  local x, y = at.x or at[1], at.y or at[2]
+  local w, h = size.x or size[1], size.y or size[2]
+  return math.floor(x + w / 2), math.floor(y + h / 2)
+end
+
+local function pointer_to_side(in_pane)
+  local here = host_workspace()
+  local monitor = pane and hl.get_monitor(pane.host)
+  if not here or not monitor then
+    return
+  end
+
+  local target = nil
+  local remembered = last_focused[in_pane and "pane" or "main"]
+  local window = remembered and hl.get_window("address:" .. remembered)
+  if window and window.workspace and window.workspace.name == here.name and not window.floating
+    and (set_of(window) ~= nil) == in_pane then
+    target = window
+  end
+  target = target or first_on(in_pane)
+
+  local x, y
+  if target then
+    x, y = center_of(target)
+  else
+    local width = monitor.width / monitor.scale
+    local height = monitor.height / monitor.scale
+    local pane_width = width * pane.share
+    local pane_left = pane.side == "right" and (width - pane_width) or 0
+    if in_pane then
+      x = monitor.x + pane_left + pane_width / 2
+    else
+      local main_left = pane.side == "right" and 0 or pane_width
+      x = monitor.x + main_left + (width - pane_width) / 2
+    end
+    y = monitor.y + height / 2
+  end
+  hl.dispatch(hl.dsp.cursor.move({ x = math.floor(x), y = math.floor(y) }))
+end
+
+function first_on_main()
+  return first_on(false)
 end
 
 local function show(id)
@@ -767,7 +864,7 @@ local function show(id)
   save()
   gather()
   refresh()
-  pane_focus = true
+  settle_side(true)
   local window = first_on(true)
   if window then
     focus_in_place(window)
@@ -805,7 +902,7 @@ end
 
 -- Every key action, also reachable from a shell:
 --   hyprctl dispatch 'pbp_keys.workspace[3]'
-local keys = { workspace = {}, move = {}, across = {} }
+local keys = { workspace = {}, click = {}, move = {}, across = {} }
 _G.pbp_keys = keys
 
 keys.other = other_side("+1")
@@ -853,14 +950,36 @@ for key_slot = 1, SLOTS do
   local prefix, slot = key_target(key_slot)
   local focus, carry, drop = o.workspaces.focus(key_slot), o.workspaces.move_window(key_slot), o.workspaces.move_window(key_slot, false)
 
+  -- As Omarchy's workspace keys do between monitors: a switch on the side
+  -- that has focus leaves the pointer where it is; a switch on the other side
+  -- first moves it there, to the window last focused on that side.
   keys.workspace[key_slot] = function()
     local monitor = input_monitor(prefix)
-    if monitor then
+    if pane and monitor and monitor.name == pane.host then
+      if pane_focus then
+        pointer_to_side(false)
+      end
+      o.workspaces.focus(slot, monitor.name)()
+    elseif monitor then
       o.workspaces.focus(slot, monitor.name)()
     elseif pane then
+      if not pane_focus then
+        pointer_to_side(true)
+      end
       show(pane.block * SLOTS + slot)
     else
       focus()
+    end
+  end
+
+  -- A click on the pane's workspace numbers on the bar: the pointer is on
+  -- that side's bar already, so it stays put, as a click on a monitor's own
+  -- workspace numbers leaves it.
+  keys.click[key_slot] = function()
+    if pane and not input_monitor(prefix) then
+      show(pane.block * SLOTS + slot)
+    else
+      keys.workspace[key_slot]()
     end
   end
 
