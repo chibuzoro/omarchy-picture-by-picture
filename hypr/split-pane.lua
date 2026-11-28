@@ -1,0 +1,809 @@
+-- omarchy-split-pane: one monitor with two inputs (DisplayPort and HDMI),
+-- used as two monitors or as one screen split in two.
+--
+-- Both inputs on (picture-by-picture): two ordinary monitors, each on its best
+-- mode, side by side.
+--
+-- One input off (cable pulled, or Super + Ctrl + Alt + P): the remaining input
+-- switches to its best mode, and the missing one lives on as a pane on the
+-- side it was on, at the share of the width it had. Its workspaces stay its
+-- own and go back to it when it returns.
+--
+--   Super + 1..5                 the main input's workspaces 1-5
+--   Super + 6..0                 the second input's workspaces 1-5, on its
+--                                screen or in the pane
+--   Super + Shift [+ Alt] + N    move the window there (Alt: stay put)
+--   Super + Shift + Ctrl + arrow move the window across the split
+--   Ctrl + Alt + Tab             focus the other side
+--   Super + Ctrl + Alt + P       switch the second input off and on
+--
+-- Settings live in ~/.config/hypr/split-pane-settings.lua (see the README).
+--
+-- How: a pane window carries the tag pane<id>, <id> being its workspace number
+-- on the missing input. The pane's shown workspace sits on the main side's
+-- active one; the others wait on special:pane<id>, which are never shown. The
+-- lua:pane layout tiles the two sides. Pane state is kept in a file so it
+-- outlives config reloads.
+
+local paths = require("default.hypr.paths")
+
+local ok, user = pcall(require, "hypr.split-pane-settings")
+if not ok or type(user) ~= "table" then
+  user = {}
+end
+
+-- The monitor this applies to, by the start of its description in
+-- `hyprctl monitors`. Nothing happens without it.
+local MONITOR = user.monitor or ""
+
+-- The main input (left with both on, keys 1-5) and the second one (keys 6-0,
+-- the one the toggle key switches), by the start of their connector names.
+local LEFT_INPUT = user.main_input or "DP"
+local PANE_INPUT = user.second_input or "HDMI"
+
+-- How many workspace keys belong to the main input; the rest of 1-0 go to
+-- the second one.
+local MAIN_KEYS = user.main_keys or 5
+
+local TOGGLE_KEY = user.toggle_key or "SUPER + CTRL + ALT + P"
+
+local SLOTS = 10
+local STATE_DIR = paths.state_home .. "/omarchy-split-pane"
+local STATE_FILE = STATE_DIR .. "/pane"
+local STATUS_FILE = STATE_DIR .. "/status.json"
+
+-- nil, or { host, side, share, block, shown }: the input still connected, the
+-- side and share of the width the pane takes, the unplugged input's workspace
+-- block (ids block*10+1 .. block*10+10) and the workspace the pane shows.
+local pane = nil
+
+-- Whether the pane, rather than the main side, has focus.
+local pane_focus = false
+
+-- Defined with the keys below; run after every monitor change.
+local fold
+
+local function save()
+  local file = io.open(STATE_FILE, "w")
+  if not file then
+    os.execute("mkdir -p " .. o.shell_quote(STATE_DIR))
+    file = io.open(STATE_FILE, "w")
+  end
+  if not file then
+    return
+  end
+  if pane then
+    file:write(table.concat({ pane.host, pane.side, tostring(pane.share), tostring(pane.block), tostring(pane.shown) }, "\t"), "\n")
+  end
+  file:close()
+
+  -- What the bar widget shows: whether the screen is split, on which side the
+  -- pane is, and the key that shows its current workspace.
+  local status = io.open(STATUS_FILE, "w")
+  if status then
+    if pane then
+      local slot = pane.shown - pane.block * SLOTS
+      local key = pane.host:sub(1, #LEFT_INPUT) == LEFT_INPUT and (MAIN_KEYS + slot) or slot
+      status:write(string.format('{"split":true,"side":"%s","key":%d,"input":"%s"}\n', pane.side, key % 10,
+        pane.host:sub(1, #LEFT_INPUT) == LEFT_INPUT and PANE_INPUT or LEFT_INPUT))
+    else
+      status:write('{"split":false}\n')
+    end
+    status:close()
+  end
+end
+
+local function load()
+  local file = io.open(STATE_FILE, "r")
+  if not file then
+    return
+  end
+  local line = file:read("*l")
+  file:close()
+  local host, side, share, block, shown = (line or ""):match("^([^\t]+)\t(%a+)\t([%d.]+)\t(%d+)\t(%d+)$")
+  if host then
+    pane = { host = host, side = side, share = tonumber(share), block = tonumber(block), shown = tonumber(shown) }
+  end
+end
+
+load()
+save()
+
+local function ours(monitor)
+  return MONITOR ~= "" and monitor ~= nil and not monitor.is_mirror and (monitor.description or ""):sub(1, #MONITOR) == MONITOR
+end
+
+local function set_of(window)
+  local tags = window and window.tags
+  if type(tags) ~= "table" then
+    return nil
+  end
+  for _, tag in ipairs(tags) do
+    local id = tag:match("^pane(%d+)%*?$")
+    if id then
+      return tonumber(id)
+    end
+  end
+  return nil
+end
+
+local function addr(window)
+  return "address:" .. window.address
+end
+
+local function tag(window, value)
+  hl.dispatch(hl.dsp.window.tag({ window = addr(window), tag = value }))
+end
+
+local function move(window, workspace)
+  hl.dispatch(hl.dsp.window.move({ window = addr(window), workspace = workspace, follow = false }))
+end
+
+local function park(id)
+  return "special:pane" .. id
+end
+
+local function refresh()
+  hl.dispatch(hl.dsp.layout("refresh"))
+end
+
+local function host_workspace()
+  local monitor = pane and hl.get_monitor(pane.host)
+  local workspace = monitor and monitor.active_workspace
+  if workspace and not workspace.special then
+    return workspace
+  end
+  return nil
+end
+
+-- Put the pane's shown workspace on the main side's active one, and park the
+-- rest.
+local function gather()
+  local here = host_workspace()
+  for _, window in ipairs(hl.get_windows()) do
+    local id = set_of(window)
+    if id and window.workspace then
+      local target = (here and id == pane.shown) and here.name or park(id)
+      if window.workspace.name ~= target then
+        move(window, target)
+      end
+    end
+  end
+end
+
+-- Modes and placement ---------------------------------------------------------
+
+local function best_mode(monitor)
+  local top = nil
+  for _, mode in ipairs(type(monitor.available_modes) == "table" and monitor.available_modes or {}) do
+    local area, best = mode.width * mode.height, top and top.width * top.height or -1
+    if area > best or (area == best and mode.refresh_rate > top.refresh_rate) then
+      top = mode
+    end
+  end
+  return top
+end
+
+-- Each input of the monitor on its best mode, the DisplayPort one on the left.
+local function apply_modes()
+  local inputs = {}
+  for _, monitor in ipairs(hl.get_monitors()) do
+    if ours(monitor) then
+      inputs[#inputs + 1] = monitor
+    end
+  end
+  table.sort(inputs, function(a, b)
+    local la, lb = a.name:sub(1, #LEFT_INPUT) == LEFT_INPUT, b.name:sub(1, #LEFT_INPUT) == LEFT_INPUT
+    if la ~= lb then
+      return la
+    end
+    return a.name < b.name
+  end)
+
+  local x = 0
+  for _, monitor in ipairs(inputs) do
+    local mode = best_mode(monitor)
+    if mode then
+      local same = monitor.width == mode.width and monitor.height == mode.height
+        and math.abs(monitor.refresh_rate - mode.refresh_rate) < 0.5 and monitor.x == x and monitor.y == 0
+      if not same then
+        hl.monitor({
+          output = monitor.name,
+          mode = string.format("%dx%d@%.2f", mode.width, mode.height, mode.refresh_rate),
+          position = x .. "x0",
+          scale = monitor.scale,
+        })
+      end
+      x = x + math.floor(mode.width / monitor.scale + 0.5)
+    end
+  end
+end
+
+-- After Omarchy's own handlers, which apply the monitor panel's saved choices
+-- and move workspaces between monitors.
+--
+-- The timer is held until it fires: one nobody refers to can be garbage
+-- collected first, and then never fires.
+local pending = {}
+
+local function later(fn, ms)
+  local timer
+  timer = hl.timer(function()
+    pending[timer] = nil
+    fn()
+  end, { type = "oneshot", timeout = ms or 1500 })
+  pending[timer] = true
+end
+
+-- Unplug and replug ----------------------------------------------------------
+
+local function restore(name)
+  local shown = pane.shown
+  local sets = {}
+  for _, window in ipairs(hl.get_windows()) do
+    local id = set_of(window)
+    if id then
+      sets[id] = sets[id] or {}
+      table.insert(sets[id], window)
+    end
+  end
+
+  pane = nil
+  pane_focus = false
+  save()
+
+  for id, windows in pairs(sets) do
+    for _, window in ipairs(windows) do
+      tag(window, "-pane" .. id)
+      move(window, tostring(id))
+    end
+    hl.dispatch(hl.dsp.workspace.move({ workspace = tostring(id), monitor = name }))
+  end
+
+  local monitor = hl.get_monitor(name)
+  if monitor and hl.get_workspace(shown) then
+    monitor:set_workspace(tostring(shown))
+  end
+  refresh()
+end
+
+-- Workspaces Omarchy merged into another block while their input was
+-- unplugged, as { current id = original id }, for those from `block`.
+local MERGED_FILE = paths.state_home .. "/omarchy/monitors/workspaces-merged"
+
+local function merged_from(block)
+  local found = {}
+  local file = io.open(MERGED_FILE, "r")
+  if not file then
+    return found
+  end
+  for line in file:lines() do
+    local current, original = line:match("^(%d+)\t(%d+)\t")
+    if current and math.floor((tonumber(original) - 1) / SLOTS) == block then
+      found[tonumber(current)] = tonumber(original)
+    end
+  end
+  file:close()
+  return found
+end
+
+-- Each monitor's recent active regular workspaces, newest first. Hyprland can
+-- switch the remaining input onto the unplugged one's workspace before it
+-- reports the unplug, so the one before that has to be at hand.
+local history = {}
+
+local remember_on
+
+local function remember(workspace)
+  if workspace and workspace.monitor then
+    remember_on(workspace.monitor.name, workspace)
+  end
+end
+
+local function block_of(id)
+  return math.floor((id - 1) / SLOTS)
+end
+
+-- The latest workspace a monitor showed, from its own block unless none.
+local function last_shown(name, block)
+  for _, id in ipairs(history[name] or {}) do
+    if block == nil or block_of(id) == block then
+      return id
+    end
+  end
+  return nil
+end
+
+function remember_on(name, workspace)
+  if workspace and not workspace.special and (workspace.id or 0) > 0 then
+    local list = history[name] or {}
+    if list[1] ~= workspace.id then
+      table.insert(list, 1, workspace.id)
+      list[6] = nil
+    end
+    history[name] = list
+  end
+end
+
+for _, monitor in ipairs(hl.get_monitors()) do
+  remember_on(monitor.name, monitor.active_workspace)
+end
+
+hl.on("workspace.active", remember)
+
+hl.on("monitor.removed", function(gone)
+  if pane or not ours(gone) then
+    return
+  end
+
+  local host = nil
+  for _, monitor in ipairs(hl.get_monitors()) do
+    if monitor.name ~= gone.name and ours(monitor) then
+      host = monitor
+    end
+  end
+  if not host then
+    return
+  end
+
+  -- Which workspace the unplugged input showed. By now Hyprland has already
+  -- moved its workspaces, so this comes from what was last seen on it. Omarchy
+  -- merges those workspaces into the host's block and records where each came
+  -- from, which is read below once it has.
+  local shown = last_shown(gone.name)
+  local block = shown and block_of(shown) or nil
+
+  -- What the remaining input showed, to go back to after the merge, which
+  -- can switch it to the unplugged input's workspace.
+  local host_list = history[host.name] or {}
+  local host_was = nil
+  for _, id in ipairs(host_list) do
+    if block == nil or block_of(id) ~= block then
+      host_was = id
+      break
+    end
+  end
+
+  local gone_width, host_width = gone.width / gone.scale, host.width / host.scale
+  pane = {
+    host = host.name,
+    side = gone.x > host.x and "right" or "left",
+    share = gone_width / (gone_width + host_width),
+    block = block or 1,
+    shown = shown or (block or 1) * SLOTS + 1,
+  }
+  pane_focus = false
+  save()
+
+  -- Hyprland's own move, Omarchy's merge and the unplug event arrive in an
+  -- order and with delays that vary, so settle more than once; each pass only
+  -- does what is still undone.
+  -- Without a record of what it showed, the remaining input's lowest own
+  -- workspace, or its first.
+  local function own_workspace(monitor, merged)
+    local best = nil
+    for _, workspace in ipairs(hl.get_workspaces()) do
+      if not workspace.special and (workspace.id or 0) > 0 and workspace.monitor
+        and workspace.monitor.name == monitor.name and not merged[workspace.id]
+        and block_of(workspace.id) ~= pane.block and (not best or workspace.id < best) then
+        best = workspace.id
+      end
+    end
+    return best or o.workspaces.workspace_id(monitor, 1)
+  end
+
+  local function settle()
+    if not pane or pane.host ~= host.name then
+      return
+    end
+    local merged = merged_from(pane.block)
+    for current, original in pairs(merged) do
+      for _, window in ipairs(hl.get_workspace_windows(tostring(current))) do
+        if not set_of(window) then
+          tag(window, "+pane" .. original)
+        end
+      end
+    end
+    apply_modes()
+    -- Back to what the remaining input showed, if the merge put it on one of
+    -- the unplugged input's workspaces.
+    local monitor = hl.get_monitor(pane.host)
+    local now = monitor and monitor.active_workspace
+    if now and (merged[now.id] or block_of(now.id) == pane.block) then
+      monitor:set_workspace(tostring(host_was or own_workspace(monitor, merged)))
+    end
+    gather()
+    fold()
+    refresh()
+  end
+
+  later(function()
+    settle()
+    later(function()
+      settle()
+      later(settle, 1500)
+    end, 1200)
+  end, 300)
+end)
+
+hl.on("monitor.added", function(monitor)
+  local name = monitor and monitor.name
+  later(function()
+    local arrived = name and hl.get_monitor(name)
+    if arrived then
+      remember_on(arrived.name, arrived.active_workspace)
+    end
+    local added = name and hl.get_monitor(name)
+    if pane and ours(added) and added.name ~= pane.host then
+      restore(added.name)
+    end
+    apply_modes()
+    if pane then
+      gather()
+    end
+    fold()
+    refresh()
+  end)
+end)
+
+-- Windows don't outlive a session, so neither does a pane.
+hl.on("hyprland.start", function()
+  pane = nil
+  save()
+end)
+
+-- A reload re-reads the pane, and catches an input that came back unnoticed.
+later(function()
+  if pane then
+    for _, monitor in ipairs(hl.get_monitors()) do
+      if ours(monitor) and monitor.name ~= pane.host then
+        restore(monitor.name)
+        break
+      end
+    end
+  end
+  apply_modes()
+  fold()
+end, 500)
+
+-- Layout ----------------------------------------------------------------------
+
+-- Within one side: one window fills it, two sit side by side, more keep the
+-- first on the left and stack the rest on the right.
+local function tile(ctx, targets, area)
+  local n = #targets
+  if n == 0 then
+    return
+  end
+  if n == 1 then
+    targets[1]:place(area)
+    return
+  end
+  targets[1]:place(ctx:split(area, "left", 0.5))
+  local stack = ctx:split(area, "right", 0.5)
+  local rows = n - 1
+  for i = 2, n do
+    local h = stack.h / rows
+    targets[i]:place({ x = stack.x, y = stack.y + (i - 2) * h, w = stack.w, h = h })
+  end
+end
+
+local opposite = { left = "right", right = "left" }
+
+hl.layout.register("pane", {
+  recalculate = function(ctx)
+    local main, side = {}, {}
+    local split = false
+    for _, target in ipairs(ctx.targets) do
+      local window = target.window
+      if pane and window and window.monitor and window.monitor.name == pane.host then
+        split = true
+      end
+      if pane and set_of(window) then
+        table.insert(side, target)
+      else
+        table.insert(main, target)
+      end
+    end
+
+    if not split then
+      tile(ctx, ctx.targets, ctx.area)
+      return
+    end
+
+    tile(ctx, main, ctx:split(ctx.area, opposite[pane.side], 1 - pane.share))
+    tile(ctx, side, ctx:split(ctx.area, pane.side, pane.share))
+  end,
+
+  -- "refresh" only exists to make Hyprland re-run recalculate.
+  layout_msg = function(_, msg)
+    return msg == "refresh" or ("pane: unknown message " .. msg)
+  end,
+})
+
+hl.config({ general = { layout = "lua:pane" } })
+
+-- Focus and keys --------------------------------------------------------------
+
+hl.on("workspace.active", function(workspace)
+  if pane and workspace and not workspace.special and workspace.monitor and workspace.monitor.name == pane.host then
+    gather()
+  end
+end)
+
+hl.on("window.active", function(window)
+  if pane and window then
+    pane_focus = set_of(window) ~= nil
+  end
+end)
+
+-- A window opening while the pane has focus opens in the pane. Tagged before
+-- it takes focus, so focusing it keeps the pane focused.
+hl.on("window.open_early", function(window)
+  if pane and pane_focus and window and not set_of(window) then
+    tag(window, "+pane" .. pane.shown)
+  end
+end)
+
+hl.on("window.open", function(window)
+  if pane and window and set_of(window) then
+    refresh()
+  end
+end)
+
+-- The first tiled window of a side on the main side's active workspace.
+local function first_on(in_pane)
+  local here = host_workspace()
+  if not here then
+    return nil
+  end
+  for _, window in ipairs(hl.get_workspace_windows(here.name)) do
+    if not window.floating and (set_of(window) ~= nil) == in_pane then
+      return window
+    end
+  end
+  return nil
+end
+
+local function show(id)
+  pane.shown = id
+  save()
+  gather()
+  refresh()
+  pane_focus = true
+  local window = first_on(true)
+  if window then
+    hl.dispatch(hl.dsp.focus({ window = addr(window) }))
+  end
+end
+
+local function send(window, id)
+  local old = set_of(window)
+  if old then
+    tag(window, "-pane" .. old)
+  end
+  tag(window, "+pane" .. id)
+  if id ~= pane.shown then
+    move(window, park(id))
+  elseif window.workspace and host_workspace() and window.workspace.name ~= host_workspace().name then
+    move(window, host_workspace().name)
+  end
+  refresh()
+end
+
+local function other_side(direction)
+  return function()
+    if not pane then
+      hl.dispatch(hl.dsp.focus({ monitor = direction }))
+      return
+    end
+    pane_focus = not pane_focus
+    local window = first_on(pane_focus)
+    if window then
+      hl.dispatch(hl.dsp.focus({ window = addr(window) }))
+    end
+  end
+end
+
+-- Every key action, also reachable from a shell:
+--   hyprctl dispatch 'pane_keys.workspace[3]()'
+local keys = { workspace = {}, move = {}, across = {} }
+_G.pane_keys = keys
+
+keys.other = other_side("+1")
+o.rebind("CTRL + ALT + TAB", "Focus on next monitor", keys.other)
+o.rebind("CTRL + ALT + SHIFT + TAB", "Focus on previous monitor", other_side("-1"))
+
+-- Super + 1..5 are DisplayPort's workspaces 1-5 and Super + 6..0 are HDMI's
+-- 1-5, wherever each input's workspaces are: on its own screen, or in the pane
+-- while it is off. Omarchy numbers each monitor's workspaces in a block of its
+-- own (DP 1-10, HDMI 11-20) and the bar labels them 1-10 per screen, so HDMI's
+-- workspace on Super + 6 is the one its bar calls 1.
+local function input_monitor(prefix)
+  for _, monitor in ipairs(hl.get_monitors()) do
+    if ours(monitor) and monitor.name:sub(1, #prefix) == prefix then
+      return monitor
+    end
+  end
+  return nil
+end
+
+local function key_target(key_slot)
+  if key_slot <= MAIN_KEYS then
+    return LEFT_INPUT, key_slot
+  end
+  return PANE_INPUT, key_slot - MAIN_KEYS
+end
+
+-- Move a window onto a monitor's workspace slot, creating it there if need be.
+local function move_to(window, monitor, slot, follow)
+  local old = set_of(window)
+  if old then
+    tag(window, "-pane" .. old)
+  end
+  local id = o.workspaces.workspace_id(monitor, slot)
+  hl.dispatch(hl.dsp.window.move({ window = addr(window), workspace = tostring(id), follow = follow }))
+  local workspace = hl.get_workspace(id)
+  if workspace and workspace.monitor and workspace.monitor.name ~= monitor.name then
+    hl.dispatch(hl.dsp.workspace.move({ workspace = tostring(id), monitor = monitor.name }))
+  end
+  refresh()
+end
+
+for key_slot = 1, SLOTS do
+  local key = "code:" .. tostring(key_slot + 9)
+  local prefix, slot = key_target(key_slot)
+  local focus, carry, drop = o.workspaces.focus(key_slot), o.workspaces.move_window(key_slot), o.workspaces.move_window(key_slot, false)
+
+  keys.workspace[key_slot] = function()
+    local monitor = input_monitor(prefix)
+    if monitor then
+      o.workspaces.focus(slot, monitor.name)()
+    elseif pane then
+      show(pane.block * SLOTS + slot)
+    else
+      focus()
+    end
+  end
+
+  local function mover(follow, fallback)
+    return function()
+      local window = hl.get_active_window()
+      local monitor = input_monitor(prefix)
+      if not window then
+        return
+      end
+      if monitor then
+        move_to(window, monitor, slot, follow)
+      elseif pane then
+        send(window, pane.block * SLOTS + slot)
+        if follow then
+          show(pane.block * SLOTS + slot)
+        end
+      else
+        fallback()
+      end
+    end
+  end
+
+  local label = key_slot <= MAIN_KEYS and ("workspace " .. key_slot) or (PANE_INPUT .. " workspace " .. slot)
+  keys.move[key_slot] = mover(true, carry)
+  o.rebind("SUPER + " .. key, "Switch to " .. label, keys.workspace[key_slot])
+  o.rebind("SUPER + SHIFT + " .. key, "Move window to " .. label, keys.move[key_slot])
+  o.rebind("SUPER + SHIFT + ALT + " .. key, "Move window silently to " .. label, mover(false, drop))
+end
+
+-- DisplayPort's workspaces 6-10 have no key of their own any more, so their
+-- windows go to HDMI's 1-5: on its screen, or into the pane while it is off.
+function fold()
+  local dp = input_monitor(LEFT_INPUT)
+  if not dp then
+    return
+  end
+  local hdmi = input_monitor(PANE_INPUT)
+  for slot = MAIN_KEYS + 1, SLOTS do
+    local id = o.workspaces.workspace_id(dp, slot)
+    for _, window in ipairs(hl.get_workspace_windows(tostring(id))) do
+      if not set_of(window) then
+        if hdmi then
+          move_to(window, hdmi, slot - MAIN_KEYS, false)
+        elseif pane and pane.host == dp.name then
+          send(window, pane.block * SLOTS + slot - MAIN_KEYS)
+        end
+      end
+    end
+  end
+end
+
+for _, direction in ipairs({ "l", "r" }) do
+  local fallback = o.workspaces.move_window_to_monitor(direction)
+  local name = direction == "l" and "LEFT" or "RIGHT"
+  keys.across[direction] = function()
+    local window = hl.get_active_window()
+    if not pane or not window or window.floating then
+      fallback()
+      return
+    end
+    local toward_pane = (direction == "r") == (pane.side == "right")
+    if toward_pane and not set_of(window) then
+      send(window, pane.shown)
+      pane_focus = true
+    elseif not toward_pane and set_of(window) then
+      tag(window, "-pane" .. set_of(window))
+      refresh()
+      pane_focus = false
+    else
+      fallback()
+    end
+  end
+  o.rebind("SUPER + SHIFT + CTRL + " .. name, "Move window to " .. (direction == "l" and "left" or "right") .. " monitor", keys.across[direction])
+end
+
+-- Split by software ------------------------------------------------------------
+--
+-- Switching the HDMI output off does what pulling its cable does: its
+-- workspaces become the pane. Switching it back on returns them. Kept in a
+-- file so a config reload, which would otherwise turn the output back on,
+-- leaves it off.
+
+local OFF_FILE = STATE_DIR .. "/off"
+
+-- The output switched off and the scale it had, or nil.
+local function read_off()
+  local file = io.open(OFF_FILE, "r")
+  if not file then
+    return nil
+  end
+  local line = file:read("*l") or ""
+  file:close()
+  local name, scale = line:match("^([^\t]+)\t?([%d.]*)$")
+  if not name then
+    return nil
+  end
+  return name, tonumber(scale)
+end
+
+local function write_off(name, scale)
+  local file = io.open(OFF_FILE, "w")
+  if not file then
+    os.execute("mkdir -p " .. o.shell_quote(STATE_DIR))
+    file = io.open(OFF_FILE, "w")
+  end
+  if file then
+    file:write(name and (name .. "\t" .. tostring(scale or "")) or "")
+    file:close()
+  end
+end
+
+local off = read_off()
+if off then
+  hl.monitor({ output = off, disabled = true })
+end
+
+keys.toggle = function()
+  local current, scale = read_off()
+  if current then
+    write_off(nil)
+    -- On again at the scale it had; the best mode follows.
+    local host = pane and hl.get_monitor(pane.host)
+    hl.monitor({ output = current, mode = "preferred", position = "auto", scale = scale or (host and host.scale) or 1, disabled = false })
+    return
+  end
+  for _, monitor in ipairs(hl.get_monitors()) do
+    if ours(monitor) and monitor.name:sub(1, #PANE_INPUT) == PANE_INPUT then
+      write_off(monitor.name, monitor.scale)
+      hl.monitor({ output = monitor.name, disabled = true })
+      return
+    end
+  end
+end
+
+o.bind(TOGGLE_KEY, "Toggle split pane (" .. PANE_INPUT .. " off and on)", keys.toggle)
+
+-- Reachable from a shell too: hyprctl repl 'pane_state()'
+_G.pane_state = function()
+  if not pane then
+    return "no pane"
+  end
+  return string.format("host=%s side=%s share=%.3f block=%d shown=%d focus=%s", pane.host, pane.side, pane.share, pane.block, pane.shown, tostring(pane_focus))
+end

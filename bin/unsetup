@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Unwire the Hyprland module. Brings pane windows back to ordinary workspaces
+# first, so none stay hidden. Keeps ~/.config/hypr/split-pane-settings.lua.
+# Then remove the plugin itself: omarchy plugin remove chibuzoro.split-pane
+set -euo pipefail
+
+HYPR_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
+HYPR_MAIN="$HYPR_DIR/hyprland.lua"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-split-pane"
+
+running() { command -v hyprctl >/dev/null && hyprctl version >/dev/null 2>&1; }
+
+if running; then
+  # A second input switched off comes back on, and its windows with it.
+  if [[ -s $STATE_DIR/off ]]; then
+    hyprctl dispatch 'pane_keys.toggle()' >/dev/null || true
+    sleep 3
+  fi
+  # Windows of an input whose cable is out go to ordinary workspaces under
+  # their own numbers.
+  hyprctl eval '
+    for _, w in ipairs(hl.get_windows()) do
+      for _, t in ipairs(type(w.tags) == "table" and w.tags or {}) do
+        local id = t:match("^pane(%d+)%*?$")
+        if id then
+          hl.dispatch(hl.dsp.window.tag({ window = "address:" .. w.address, tag = "-pane" .. id }))
+          hl.dispatch(hl.dsp.window.move({ window = "address:" .. w.address, workspace = id, follow = false }))
+        end
+      end
+    end' >/dev/null || true
+fi
+
+if [[ -f $HYPR_MAIN ]] && grep -Fq 'require("hypr.split-pane")' "$HYPR_MAIN"; then
+  cp "$HYPR_MAIN" "$HYPR_MAIN.bak.$(date +%s)"
+  sed -i '/^-- Split pane plugin: /d; /^require("hypr.split-pane")$/d' "$HYPR_MAIN"
+fi
+rm -f "$HYPR_DIR/split-pane.lua"
+rm -rf "$STATE_DIR"
+
+running && hyprctl reload >/dev/null || true
+
+echo "Unwired the split pane. Kept $HYPR_DIR/split-pane-settings.lua."
+echo "Remove the plugin with: omarchy plugin remove chibuzoro.split-pane"

@@ -1,0 +1,6 @@
+{
+  "tooltip.split": "%1 is off. The %3 pane shows its workspace on Super + %2. Click to turn %1 back on.",
+  "tooltip.dual": "Two monitors. Click to turn the second input off and split the screen.",
+  "side.left": "left",
+  "side.right": "right"
+}

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "chibuzoro.split-pane",
+  "name": "Split pane",
+  "version": "1.0.0",
+  "author": "chibuzoro",
+  "license": "MIT",
+  "description": "One monitor with two inputs (DisplayPort and HDMI): two monitors when both are on, one screen split in two when one is off, at full resolution and refresh rate.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Split pane",
+    "description": "Shows whether the screen is split and which workspace the pane holds. Click to switch the second input off or on.",
+    "category": "Compositor",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
