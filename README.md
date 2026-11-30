@@ -152,13 +152,16 @@ The two sides take focus and the pointer as two monitors do in Omarchy
   none), as switching to another monitor's workspace does.
 - Clicking a workspace number on the bar, for either side, leaves the pointer
   on the bar.
-- <kbd>Ctrl + Alt + Tab</kbd> moves focus and the pointer to the other side.
-- New windows open on the side that has focus.
+- <kbd>Ctrl + Alt + Tab</kbd> moves focus and the pointer to the other side,
+  empty or not.
+- Moving the pointer onto a side focuses it, as moving onto a monitor does.
+- New windows open on the side that has focus, also when it is empty: an app
+  started from the Omarchy menu on an empty workspace opens there.
 
-One difference remains: on two monitors, switching to an empty workspace
-leaves no window focused. On one screen Hyprland always focuses a window, so
-the other side's window keeps the keyboard; the empty side still counts as
-focused for the keys.
+One difference remains: on two monitors, an empty monitor has no window
+focused. On one screen Hyprland always focuses a window, so the other side's
+window keeps the keyboard; the empty side still counts as focused for new
+windows and the keys.
 
 ### Switching
 
@@ -226,6 +229,9 @@ the plugin's state. It keeps your settings file.
   side by side, more keep the first on the left and stack the rest.
 - Omarchy's workspace switch (`o.workspaces.focus`) is wrapped at runtime, not
   edited, so a switch of the main side carries the pane's windows first.
+- Hyprland tells its Lua config nothing about pointer motion, so the plugin
+  reads the pointer every 100ms while the pane shows, and once more as a
+  window opens, to tell which side it is on.
 - The bar row is a small surface of its own, on the bar's layer. Its buttons
   handle their own clicks: given the bar, they would answer clicks at the
   same spot on the bar.

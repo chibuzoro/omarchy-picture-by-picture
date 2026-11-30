@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.8.1
+
+- A window opened on an empty side opens there, not on the other side. Before,
+  after a menu or launcher closed (or the side's last window did), Hyprland
+  focused the other side's window and the plugin took that side as focused.
+- Moving the pointer onto a side focuses it, as moving onto a monitor does.
+- Ctrl + Alt + Tab onto an empty side moves the pointer there.
+
 ## 3.8.0
 
 - Every key the plugin adds or changes says so in Omarchy's keybindings menu

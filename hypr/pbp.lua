@@ -785,19 +785,82 @@ function settle_side(in_pane)
   end, 250)
 end
 
+-- Whether a side has any window on screen, floating or tiled.
+local function side_has_windows(in_pane)
+  local here = host_workspace()
+  if not here then
+    return false
+  end
+  for _, window in ipairs(hl.get_workspace_windows(here.name)) do
+    if (set_of(window) ~= nil) == in_pane then
+      return true
+    end
+  end
+  return false
+end
+
 hl.on("window.active", function(window)
   if pane and window then
     local in_pane = set_of(window) ~= nil
-    if not settling then
+    -- With the focused side empty, Hyprland still focuses a window, the other
+    -- side's: after a menu or launcher closes, or the side's last window does.
+    -- On two monitors the empty one keeps focus, so the side does too; moving
+    -- the pointer over the other side is what hands focus over.
+    local fallback = in_pane ~= pane_focus and not side_has_windows(pane_focus)
+    if not settling and not fallback then
       pane_focus = in_pane
     end
     last_focused[in_pane and "pane" or "main"] = window.address
   end
 end)
 
+-- The pane's place on the host monitor, in layout coordinates.
+local function pane_area()
+  local monitor = pane and hl.get_monitor(pane.host)
+  if not monitor then
+    return nil
+  end
+  local width = monitor.width / monitor.scale
+  local pane_width = width * pane.share
+  local pane_left = pane.side == "right" and (width - pane_width) or 0
+  return monitor, pane_left, pane_width, width
+end
+
+-- With focus following the mouse, moving the pointer onto a monitor focuses
+-- it, empty or not; here, moving it onto a side focuses that side. Hyprland
+-- tells Lua nothing about pointer motion, so the pointer is read every 100ms
+-- while the pane shows, and once more before a window opens.
+local last_pointer = nil
+
+local function follow_pointer()
+  if not pane or settling then
+    return
+  end
+  local at = hl.get_cursor_pos()
+  if not at then
+    return
+  end
+  local x, y = math.floor(at.x), math.floor(at.y)
+  local moved = last_pointer ~= nil and (last_pointer.x ~= x or last_pointer.y ~= y)
+  last_pointer = { x = x, y = y }
+  if not moved or tonumber(hl.get_config("input.follow_mouse")) == 0 then
+    return
+  end
+  local monitor, pane_left, pane_width = pane_area()
+  local under = hl.get_monitor_at_cursor()
+  if not monitor or not under or under.name ~= monitor.name then
+    return
+  end
+  local left = monitor.x + pane_left
+  pane_focus = x >= left and x < left + pane_width
+end
+
+local pointer_timer = hl.timer(follow_pointer, { type = "repeat", timeout = 100 })
+
 -- A window opening while the pane has focus opens in the pane. Tagged before
 -- it takes focus, so focusing it keeps the pane focused.
 hl.on("window.open_early", function(window)
+  follow_pointer()
   if pane and pane_focus and window and not set_of(window) then
     tag(window, "+pane" .. pane.shown)
   end
@@ -846,7 +909,7 @@ end
 
 local function pointer_to_side(in_pane)
   local here = host_workspace()
-  local monitor = pane and hl.get_monitor(pane.host)
+  local monitor, pane_left, pane_width, width = pane_area()
   if not here or not monitor then
     return
   end
@@ -864,10 +927,7 @@ local function pointer_to_side(in_pane)
   if target then
     x, y = center_of(target)
   else
-    local width = monitor.width / monitor.scale
     local height = monitor.height / monitor.scale
-    local pane_width = width * pane.share
-    local pane_left = pane.side == "right" and (width - pane_width) or 0
     if in_pane then
       x = monitor.x + pane_left + pane_width / 2
     else
@@ -916,10 +976,14 @@ local function other_side(direction)
       hl.dispatch(hl.dsp.focus({ monitor = direction }))
       return
     end
-    pane_focus = not pane_focus
+    settle_side(not pane_focus)
     local window = first_on(pane_focus)
     if window then
       hl.dispatch(hl.dsp.focus({ window = addr(window) }))
+    else
+      -- Nothing to focus there; the pointer still goes, as it goes to an
+      -- empty monitor.
+      pointer_to_side(pane_focus)
     end
   end
 end
