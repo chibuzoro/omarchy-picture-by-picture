@@ -69,6 +69,11 @@ end
 local TOGGLE_KEY = user.toggle_key or "SUPER + CTRL + ALT + P"
 
 local SLOTS = 10
+-- The tiling layout this file registers, by the name Hyprland knows it as.
+-- Omarchy's per-workspace layouts (Appearance > Workspace Layout, and its
+-- layout key) can give a workspace another one, which overrides this default.
+local LAYOUT = "pane"
+local LAYOUT_NAME = "lua:" .. LAYOUT
 local STATE_DIR = paths.state_home .. "/omarchy-pbp"
 local STATE_FILE = STATE_DIR .. "/pane"
 local STATUS_FILE = STATE_DIR .. "/status.json"
@@ -197,8 +202,16 @@ local function park(id)
   return "special:pane" .. id
 end
 
+local function uses_pane_layout(workspace)
+  return workspace ~= nil and workspace.tiled_layout == LAYOUT_NAME
+end
+
+-- The message goes to the focused workspace's layout, and any other layout
+-- rejects it ("Unknown dwindle layoutmsg: refresh").
 local function refresh()
-  hl.dispatch(hl.dsp.layout("refresh"))
+  if uses_pane_layout(hl.get_active_workspace()) then
+    hl.dispatch(hl.dsp.layout("refresh"))
+  end
 end
 
 local function host_workspace()
@@ -620,12 +633,6 @@ hl.on("monitor.added", function(monitor)
   end)
 end)
 
--- Windows don't outlive a session, so neither does a pane.
-hl.on("hyprland.start", function()
-  pane = nil
-  save()
-end)
-
 -- A reload re-reads the pane, and catches an input that came back unnoticed.
 later(function()
   if pane then
@@ -668,7 +675,7 @@ end
 
 local opposite = { left = "right", right = "left" }
 
-hl.layout.register("pane", {
+hl.layout.register(LAYOUT, {
   recalculate = function(ctx)
     local main, side = {}, {}
     local split = false
@@ -699,7 +706,7 @@ hl.layout.register("pane", {
   end,
 })
 
-hl.config({ general = { layout = "lua:pane" } })
+hl.config({ general = { layout = LAYOUT_NAME } })
 
 -- Focus and keys --------------------------------------------------------------
 
@@ -1193,6 +1200,18 @@ do
   end
 end
 
+-- Windows don't outlive a session, so a pane's windows are gone at login. A
+-- pane turned on with the toggle key is kept all the same, as the mirror above
+-- is, and the session opens with it, empty. Any other pane is dropped: one from
+-- an unplugged input is found again from the monitors.
+hl.on("hyprland.start", function()
+  local _, host = read_on()
+  if not (pane and host and pane.host == host and hl.get_monitor(host)) then
+    pane = nil
+  end
+  save()
+end)
+
 -- A workspace number for `id` in `block`: itself when it belongs there, or the
 -- first number of the block no pane window uses yet.
 local function in_block(id, block, taken)
@@ -1230,6 +1249,11 @@ local function pbp_on()
   local block = own_block(second) or (active and block_of(active.id)) or 1
   local host_active = host.active_workspace
   local host_was = host_active and not host_active.special and host_active.id or nil
+  if host_was and not uses_pane_layout(host_active) then
+    hl.exec_cmd(string.format(
+      "omarchy-notification-send 'Picture-by-picture' 'Workspace %d has its own layout, so the pane cannot split it. Press Super + L until the layout is picture-by-picture.'",
+      host_was))
+  end
 
   -- Tag the second input's windows with their workspace before Hyprland moves
   -- the workspaces onto the main input.
@@ -1323,6 +1347,19 @@ keys.toggle = function()
 end
 
 o.bind(TOGGLE_KEY, "Toggle picture-by-picture (" .. PANE_INPUT .. "'s workspaces in a pane beside " .. LEFT_INPUT .. ")", keys.toggle)
+
+-- Omarchy's workspace layout keys, rebound the way ~/.config/hypr/bindings.lua
+-- documents, so their cycle comes back to the pane layout: Omarchy's own cycles
+-- dwindle, floating and scrolling only (bin/pbp-layout-cycle).
+local LAYOUT_CYCLE = "'" .. paths.config_home .. "/omarchy/plugins/chibuzoro.picture-by-picture/bin/pbp-layout-cycle'"
+for _, binding in ipairs({
+  { "SUPER + L", "Cycle workspace layout", "" },
+  { "SUPER + ALT + L", "Cycle workspace layout back", " back" },
+  { "XF86Display", "Cycle workspace layout", "" },
+}) do
+  hl.unbind(binding[1])
+  o.bind(binding[1], binding[2], LAYOUT_CYCLE .. binding[3])
+end
 
 -- Reachable from a shell too: hyprctl repl 'pbp_state()'
 _G.pbp_state = function()

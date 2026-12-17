@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Omarchy's workspace layout cycle with the default layout as one of its
+# stops, for when that default is a layout Omarchy does not list, such as this
+# plugin's pane. Omarchy cycles dwindle, floating and scrolling only, so once a
+# workspace leaves the pane layout its keys never bring it back. This cycles
+#
+#   default -> dwindle -> floating -> scrolling -> default
+#
+# and leaves every other step, and everything when the default is one of
+# Omarchy's own, to omarchy-hyprland-workspace-layout-toggle. pbp.lua binds
+# Omarchy's layout keys to this.
+#
+#   pbp-layout-cycle [back]
+set -euo pipefail
+
+TOGGLE=omarchy-hyprland-workspace-layout-toggle
+DIRECTION=${1:-next}
+[[ $DIRECTION =~ ^(next|back)$ ]] || { echo "Usage: pbp-layout-cycle [back]" >&2; exit 1; }
+
+DEFAULT=$(omarchy-hyprland-workspace-layout-default)
+case $DEFAULT in
+  dwindle | floating | scrolling) exec "$TOGGLE" "$DIRECTION" ;;
+esac
+# Goes into a Lua string below.
+[[ $DEFAULT =~ ^[a-z:_-]+$ ]] || exec "$TOGGLE" "$DIRECTION"
+
+CURRENT=$(omarchy-hyprland-workspace-layout-current)
+
+return_to_default() {
+  local workspace
+  workspace=$(hyprctl activeworkspace -j | jq -r '.id')
+  # Named workspaces have negative ids and no saved layout.
+  [[ $workspace =~ ^[0-9]+$ ]] || exit 1
+  # Applied first, so a failure leaves the saved layout naming what is shown.
+  hyprctl eval "hl.workspace_rule({ workspace = \"$workspace\", layout = \"$DEFAULT\" })" >/dev/null
+  # Without a saved layout of its own the workspace follows the default again,
+  # as Omarchy does for a workspace cycled onto its default.
+  rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/workspace-layouts/$workspace.lua"
+  omarchy-notification-send -g 󱂬 "Workspace layout: picture-by-picture"
+  omarchy-shell -q omarchy.workspaces refresh || true
+  omarchy-shell -q omarchy.dock refresh || true
+}
+
+case $DIRECTION:$CURRENT in
+  next:scrolling | back:dwindle) return_to_default ;;
+  back:"$DEFAULT") exec "$TOGGLE" scrolling ;;
+  *) exec "$TOGGLE" "$DIRECTION" ;;
+esac
